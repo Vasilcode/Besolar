@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+
+if [ ! -f backend/.env ]; then
+  echo 'Manjka backend/.env. Ustvari ga po vzorcu backend/.env.example.' >&2
+  exit 1
+fi
+
+compose() {
+  docker compose --env-file backend/.env "$@"
+}
+
+case "${1:-help}" in
+  be|backend) compose up -d --build --wait --wait-timeout 300 backend ;;
+  fe|frontend) compose up -d --build --wait --wait-timeout 300 frontend ;;
+  up) compose up -d --build --wait --wait-timeout 300 ;;
+  stop) compose stop ;;
+  status) compose ps ;;
+  logs) compose logs --tail 100 -f "${2:-backend}" ;;
+  pdf) shift; compose exec -T backend ironpress "$@" ;;
+  *)
+    echo 'Uporaba: ./dev be | fe | up | stop | status | logs [backend|frontend|mysql] | pdf [argumenti]'
+    echo 'Frontend: http://localhost:5180  Backend: http://localhost:3001'
+    echo 'FE spremembe se osvežujejo samodejno. Po Rust spremembah ponovi ./dev be.'
+    ;;
+esac

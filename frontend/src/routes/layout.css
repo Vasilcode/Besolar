@@ -1,0 +1,123 @@
+@import 'tailwindcss';
+@import "tw-animate-css";
+@import "shadcn-svelte/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+ --brand-forest: #243C2F;
+ --brand-olive: #536F2F;
+ --brand-sage: #5E6B60;
+ --brand-pale: #DDE7CE;
+ --brand-white: #FFFFFF;
+ --brand-lime: #B5C638;
+ --brand-border: #CAD5BF;
+ --background: var(--brand-white);
+ --foreground: var(--brand-forest);
+ --card: var(--brand-white);
+ --card-foreground: var(--brand-forest);
+ --popover: var(--brand-white);
+ --popover-foreground: var(--brand-forest);
+ --primary: var(--brand-forest);
+ --primary-foreground: var(--brand-white);
+ --secondary: var(--brand-pale);
+ --secondary-foreground: var(--brand-forest);
+ --muted: var(--brand-pale);
+ --muted-foreground: var(--brand-sage);
+ --accent: var(--brand-lime);
+ --accent-foreground: var(--brand-forest);
+ --destructive: var(--brand-forest);
+ --border: var(--brand-border);
+ --input: var(--brand-sage);
+ --ring: var(--brand-olive);
+ --chart-1: var(--brand-olive);
+ --chart-2: var(--brand-forest);
+ --chart-3: var(--brand-sage);
+ --chart-4: var(--brand-lime);
+ --chart-5: var(--brand-border);
+ --radius: 0.25rem;
+ --sidebar: var(--brand-forest);
+ --sidebar-foreground: var(--brand-white);
+ --sidebar-primary: var(--brand-lime);
+ --sidebar-primary-foreground: var(--brand-forest);
+ --sidebar-accent: var(--brand-olive);
+ --sidebar-accent-foreground: var(--brand-white);
+ --sidebar-border: var(--brand-sage);
+ --sidebar-ring: var(--brand-lime);
+}
+
+.dark {
+ --background: var(--brand-forest);
+ --foreground: var(--brand-white);
+ --card: var(--brand-forest);
+ --card-foreground: var(--brand-white);
+ --popover: var(--brand-forest);
+ --popover-foreground: var(--brand-white);
+ --primary: var(--brand-lime);
+ --primary-foreground: var(--brand-forest);
+ --secondary: var(--brand-olive);
+ --secondary-foreground: var(--brand-white);
+ --muted: var(--brand-forest);
+ --muted-foreground: var(--brand-border);
+ --accent: var(--brand-lime);
+ --accent-foreground: var(--brand-forest);
+ --destructive: var(--brand-pale);
+ --border: var(--brand-sage);
+ --input: var(--brand-border);
+ --ring: var(--brand-lime);
+}
+
+@theme inline {
+	--font-sans: 'Geist Variable', sans-serif;
+	--color-sidebar-ring: var(--sidebar-ring);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar: var(--sidebar);
+	--color-chart-5: var(--chart-5);
+	--color-chart-4: var(--chart-4);
+	--color-chart-3: var(--chart-3);
+	--color-chart-2: var(--chart-2);
+	--color-chart-1: var(--chart-1);
+	--color-ring: var(--ring);
+	--color-input: var(--input);
+	--color-border: var(--border);
+	--color-destructive: var(--destructive);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-accent: var(--accent);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-muted: var(--muted);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-secondary: var(--secondary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-primary: var(--primary);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-popover: var(--popover);
+	--color-card-foreground: var(--card-foreground);
+	--color-card: var(--card);
+	--color-foreground: var(--foreground);
+	--color-background: var(--background);
+	--radius-sm: calc(var(--radius) * 0.6);
+	--radius-md: calc(var(--radius) * 0.8);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) * 1.4);
+	--radius-2xl: calc(var(--radius) * 1.8);
+	--radius-3xl: calc(var(--radius) * 2.2);
+	--radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	body {
+		@apply bg-background text-foreground;
+	}
+	html {
+		@apply font-sans;
+	}
+}
