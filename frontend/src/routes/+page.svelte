@@ -1,44 +1,112 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { Activity, ChartNoAxesCombined, ChevronDown, CircleHelp, Database, Download, Gauge, Layers, MapPin, Menu, ShieldCheck, Sun, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import MeasurementChart from '#lib/components/dashboard/measurement-chart.svelte';
 	import BackendConnection from '#lib/components/dashboard/backend-connection.svelte';
-	import { demoDataset, readingLabel, readingTypes } from '#lib/data/energy.js';
+	import { getDailyMeasurements, getMeters } from '#lib/api/client.js';
+	import { localTime } from '#lib/charts/daily.js';
+	import type { DailyMeasurements, Meter } from '#lib/types/energy.js';
 
-	let meterId = $state('1');
-	let readingType = $state(readingTypes[0]);
+	let meters = $state<Meter[]>([]);
+	let metersLoading = $state(true);
+	let metersError = $state('');
+	let meterId = $state('');
+	let date = $state('2026-11-27');
+	let readingType = $state('');
+	let dataset = $state<DailyMeasurements | null>(null);
+	let status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
+	let errorMessage = $state('');
+	let retry = $state(0);
 	let showAll = $state(false);
 	let menuOpen = $state(false);
-	let meter = $derived(demoDataset.meters.find((item) => item.id === Number(meterId))!);
-	let measurements = $derived(demoDataset.measurements.filter((row) => row.meterId === Number(meterId) && row.readingType === readingType));
-	let maximum = $derived(Math.max(...measurements.map((row) => Number(row.value))));
+	let metersController: AbortController | undefined;
+	let current = $derived(dataset?.meter.id === Number(meterId) && dataset.date === date ? dataset : null);
+	let series = $derived(current?.series.find((item) => item.readingType === readingType));
+	let measurements = $derived(series?.measurements ?? []);
+	let maximum = $derived(measurements.length ? Math.max(...measurements.map((row) => Number(row.value))) : null);
 	let flagged = $derived(measurements.filter((row) => row.hasQualityFlags).length);
 	let visibleRows = $derived(showAll ? measurements : measurements.slice(0, 8));
+	let expected = $derived(current ? Math.round((Date.parse(current.endUtc) - Date.parse(current.startUtc)) / (current.intervalMinutes * 60_000)) : null);
+	let ready = $derived(status === 'ready' && current !== null);
 	const format = (value: number) => new Intl.NumberFormat('sl-SI', { maximumFractionDigits: 4 }).format(value);
-	const time = (timestamp: string) => new Intl.DateTimeFormat('sl-SI', { timeZone: demoDataset.timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp));
+
+	async function loadMeters() {
+		metersController?.abort();
+		const controller = new AbortController();
+		metersController = controller;
+		metersLoading = true;
+		metersError = '';
+		try {
+			const data = await getMeters(fetch, controller.signal);
+			if (controller.signal.aborted) return;
+			meters = data;
+			if (!data.some((item) => String(item.id) === meterId)) meterId = data[0] ? String(data[0].id) : '';
+		} catch (error) {
+			if (controller.signal.aborted) return;
+			metersError = error instanceof Error ? error.message : 'Merilnih mest ni mogoče naložiti.';
+		} finally {
+			if (!controller.signal.aborted) metersLoading = false;
+		}
+	}
+
+	onMount(() => {
+		void loadMeters();
+		return () => metersController?.abort();
+	});
+
+	$effect(() => {
+		const id = Number(meterId);
+		const selectedDate = date;
+		void retry;
+		const controller = new AbortController();
+		dataset = null;
+		showAll = false;
+		errorMessage = '';
+		if (!id || !selectedDate) {
+			status = 'idle';
+			return;
+		}
+		status = 'loading';
+		void getDailyMeasurements(id, selectedDate, fetch, controller.signal).then((data) => {
+			if (controller.signal.aborted) return;
+			dataset = data;
+			if (!data.series.some((item) => item.readingType === readingType)) readingType = data.series[0]?.readingType ?? '';
+			status = 'ready';
+		}).catch((error: unknown) => {
+			if (controller.signal.aborted) return;
+			status = 'error';
+			errorMessage = error instanceof Error ? error.message : 'Meritev ni mogoče naložiti.';
+		});
+		return () => controller.abort();
+	});
 
 	function downloadCsv() {
-		const rows = [['merilno_mesto', 'cas', 'vrsta_meritve', 'vrednost', 'ima_oznake_kakovosti'], ...measurements.map((row) => [meter.name, row.timestamp, row.readingType, row.value, String(row.hasQualityFlags)])];
+		if (!current || !series || !measurements.length) return;
+		const safeName = /^[=+@\-\t\r]/.test(current.meter.name) ? `'${current.meter.name}` : current.meter.name;
+		const rows = [['merilno_mesto', 'cas_utc', 'cas_ljubljana', 'vrsta_meritve', 'enota', 'vrednost', 'ima_oznake_kakovosti', 'oznake_kakovosti'],
+			...measurements.map((row) => [safeName, row.timestamp, localTime(row.timestamp, true), series!.readingType, series!.unit ?? '', row.value, String(row.hasQualityFlags), JSON.stringify(row.readingQualities)])];
 		const csv = '\uFEFF' + rows.map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(';')).join('\r\n');
 		const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
 		const link = document.createElement('a');
 		link.href = url;
-		link.download = `besolar-demo-${meter.id}-${demoDataset.date}.csv`;
+		link.download = `besolar-${current.meter.id}-${current.date}.csv`;
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 </script>
 
+
 <svelte:head>
 	<title>Pregled meritev | Besolar</title>
-	<meta name="description" content="Razvojni predogled nadzorne plošče Besolar s pregledom zgodovinskih demo meritev." />
+	<meta name="description" content="Dnevni pregled merilnih mest, energije in moči v platformi Besolar." />
 </svelte:head>
 
 <a class="skip-link" href="#main">Preskoči na vsebino</a>
 <div class="dashboard-shell">
 	<aside class:open={menuOpen} class="sidebar" aria-label="Stranska navigacija">
 		<a href="#main" class="brand" onclick={() => menuOpen = false}><span class="brand-symbol"><Sun size={25} /></span>besolar<span class="brand-dot">.</span></a>
-		<div class="workspace"><span class="workspace-icon"><Layers size={18} /></span><div><strong>Razvojno okolje</strong><span>Demo podatki</span></div></div>
+		<div class="workspace"><span class="workspace-icon"><Layers size={18} /></span><div><strong>Razvojno okolje</strong><span>Meritve iz baze</span></div></div>
 		<p class="nav-caption">DELOVNI PROSTOR</p>
 		<nav>
 			<a class="nav-item active" href="#main" onclick={() => menuOpen = false}><ChartNoAxesCombined size={19} /> Pregled meritev</a>
@@ -50,21 +118,53 @@
 	</aside>
 	{#if menuOpen}<button class="menu-backdrop" aria-label="Zapri navigacijo" onclick={() => menuOpen = false}></button>{/if}
 	<div class="main-column">
-		<header class="topbar"><div class="topbar-left"><Button variant="ghost" size="icon" class="mobile-menu" aria-label={menuOpen ? 'Zapri navigacijo' : 'Odpri navigacijo'} onclick={() => menuOpen = !menuOpen}>{#if menuOpen}<X size={20} />{:else}<Menu size={20} />{/if}</Button><span>Delovni prostor</span><span class="breadcrumb-divider">/</span><strong>Pregled</strong></div><span class="demo-badge"><Database size={14} /> Demo način</span></header>
+		<header class="topbar"><div class="topbar-left"><Button variant="ghost" size="icon" class="mobile-menu" aria-label={menuOpen ? 'Zapri navigacijo' : 'Odpri navigacijo'} onclick={() => menuOpen = !menuOpen}>{#if menuOpen}<X size={20} />{:else}<Menu size={20} />{/if}</Button><span>Delovni prostor</span><span class="breadcrumb-divider">/</span><strong>Pregled</strong></div><span class="demo-badge"><Database size={14} /> MySQL · Rust API</span></header>
 		<main id="main">
-			<div class="page-heading"><div><p class="eyebrow">MERILNA MESTA / DNEVNI PREGLED</p><h1>Pregled meritev</h1><p class="page-description">Odčitki, dnevni potek in kakovost podatkov.</p></div><Button variant="outline" onclick={downloadCsv}><Download size={16} /> Izvozi CSV</Button></div>
-			<div class="demo-notice"><span class="notice-icon"><CircleHelp size={19} /></span><p><strong>Graf in tabela prikazujeta demo izsek za 27. november 2026.</strong> Povezavo z Rust API-jem in njegov seznam merilnih mest preveri spodaj v razdelku »Povezava z backendom«.</p></div>
-			<section class="filter-bar" aria-label="Izbira podatkov"><div class="meter-control"><span class="filter-icon"><MapPin size={20} /></span><div><label for="meter">Merilno mesto</label><div class="select-wrap"><select id="meter" bind:value={meterId} onchange={() => showAll = false}>{#each demoDataset.meters as item}<option value={String(item.id)}>{item.name}</option>{/each}</select><ChevronDown size={16} /></div></div></div><div class="date-control"><span>Obdobje</span><strong>27. november 2026</strong><small>Fiksni demo dan</small></div></section>
-			<div class="metric-grid" aria-label="Povzetek izbrane serije">
-				<section class="metric-card"><div class="metric-label">Število odčitkov <span class="metric-icon"><Database size={17} /></span></div><strong class="metric-value">{measurements.length}<span>odčitkov</span></strong><p>Za izbrani dan in vrsto meritve</p></section>
-				<section class="metric-card peak-metric"><div class="metric-label">Najvišja vrednost <span class="metric-icon"><ChartNoAxesCombined size={17} /></span></div><strong class="metric-value">{format(maximum)}</strong><p>Izvorna vrednost · enota še ni potrjena</p></section>
-				<section class="metric-card"><div class="metric-label">Razmik med odčitki <span class="metric-icon"><Gauge size={17} /></span></div><strong class="metric-value">15<span>min</span></strong><p>Interval v prikazanem demo izseku</p></section>
-				<section class="metric-card"><div class="metric-label">Odčitki z oznako <span class="metric-icon"><Activity size={17} /></span></div><strong class="metric-value">{flagged}<span>/ {measurements.length}</span></strong><p>Oznake kakovosti iz podatkovnega vira</p></section>
+			<div class="page-heading"><div><p class="eyebrow">MERILNA MESTA / DNEVNI PREGLED</p><h1>Pregled meritev</h1><p class="page-description">Odčitki, dnevni potek in kakovost podatkov.</p></div><Button variant="outline" onclick={downloadCsv} disabled={!ready || !measurements.length}><Download size={16} /> Izvozi CSV</Button></div>
+			<div class="demo-notice"><span class="notice-icon"><CircleHelp size={19} /></span><p><strong>Podatki iz testne baze.</strong> Izberi merilno mesto in dan. Začetni datum je 27. november 2026, za katerega so na voljo preverjene demo meritve.</p></div>
+			<section class="filter-bar" aria-label="Izbira podatkov">
+				<div class="meter-control"><span class="filter-icon"><MapPin size={20} /></span><div><label for="meter">Merilno mesto</label><div class="select-wrap"><select id="meter" bind:value={meterId} disabled={metersLoading || !meters.length}>
+					{#if !meters.length}<option value="">{metersLoading ? 'Nalagam …' : 'Ni merilnih mest'}</option>{/if}
+					{#each meters as item (item.id)}<option value={String(item.id)}>{item.name}</option>{/each}
+				</select><ChevronDown size={16} /></div></div></div>
+				<div class="date-control"><label for="date">Datum meritev</label><input id="date" type="date" min="1000-01-01" max="9999-12-30" bind:value={date} /><small>Lokalni čas · Europe/Ljubljana</small></div>
+			</section>
+			<div class="request-status" aria-live="polite" aria-atomic="true">
+				{#if metersError}<div class="state-message" role="alert"><div><strong>Merilnih mest ni mogoče naložiti</strong><p>{metersError}</p></div><Button variant="outline" size="sm" onclick={() => void loadMeters()}>Poskusi znova</Button></div>
+				{:else if metersLoading}<p class="state-message">Nalagam merilna mesta …</p>
+				{:else if !meters.length}<p class="state-message">V bazi še ni merilnih mest.</p>
+				{:else if status === 'loading'}<p class="state-message">Nalagam meritve za izbrani dan …</p>
+				{:else if status === 'error'}<div class="state-message" role="alert"><div><strong>Meritev ni mogoče naložiti</strong><p>{errorMessage}</p></div><Button variant="outline" size="sm" onclick={() => retry += 1}>Poskusi znova</Button></div>
+				{:else if status === 'idle'}<p class="state-message">Izberi datum za prikaz meritev.</p>{/if}
 			</div>
-			<section class="panel chart-panel" aria-labelledby="chart-title"><div class="panel-heading"><div><h2 id="chart-title">Potek meritev skozi dan</h2><p>{meter.name} <span class="text-divider">·</span> Lokalni čas: Europe/Ljubljana</p></div><span class="subtle-tag">15-minutni odčitki</span></div><div class="reading-tabs" role="group" aria-label="Vrsta meritve">{#each readingTypes as code}<button class:selected={readingType === code} aria-pressed={readingType === code} onclick={() => { readingType = code; showAll = false; }}>{readingLabel(code)}</button>{/each}</div><div class="chart-caption"><span class="legend-key"></span> Izvorna vrednost <span class="unit-note">Enota še ni potrjena</span></div><MeasurementChart {measurements} /><div class="chart-footer"><span>Šifra izbrane vrste</span><code>{readingType}</code></div></section>
-			<section class="panel table-panel" id="readings" aria-labelledby="table-title"><div class="panel-heading"><div><h2 id="table-title">Posamezni odčitki</h2><p>Natančne vrednosti, na katerih temelji zgornji prikaz.</p></div><span class="subtle-tag">{measurements.length} zapisov</span></div><div class="table-scroll"><table><thead><tr><th scope="col">Čas odčitka</th><th scope="col">Merilno mesto</th><th scope="col">Vrsta</th><th scope="col" class="number-cell">Vrednost</th><th scope="col">Oznaka kakovosti</th></tr></thead><tbody>{#each visibleRows as row (row.id)}<tr><td class="time-cell">{time(row.timestamp)}</td><td>{meter.name}</td><td>{readingLabel(row.readingType)}</td><td class="number-cell value-cell">{format(Number(row.value))}</td><td><span class:flagged={row.hasQualityFlags} class="quality-tag">{row.hasQualityFlags ? 'Prisotna oznaka' : 'Brez dodatne oznake'}</span></td></tr>{/each}</tbody></table></div><div class="table-footer"><span>Prikazanih {visibleRows.length} od {measurements.length} odčitkov</span><Button variant="ghost" size="sm" onclick={() => showAll = !showAll}>{showAll ? 'Prikaži manj' : 'Prikaži vse odčitke'}</Button></div></section>
+			<div class="metric-grid" aria-label="Povzetek izbrane serije" aria-busy={status === 'loading'}>
+				<section class="metric-card"><div class="metric-label">Število odčitkov <span class="metric-icon"><Database size={17} /></span></div><strong class="metric-value">{ready ? measurements.length : '—'}<span>odčitkov</span></strong><p>{expected !== null ? `Pričakovanih intervalov v dnevu: ${expected}` : 'Za izbrani dan in vrsto meritve'}</p></section>
+				<section class="metric-card peak-metric"><div class="metric-label">Najvišja vrednost <span class="metric-icon"><ChartNoAxesCombined size={17} /></span></div><strong class="metric-value">{maximum === null ? '—' : format(maximum)}<span>{series?.unit ?? ''}</span></strong><p>{series?.label ?? 'Izberi vrsto meritve'}</p></section>
+				<section class="metric-card"><div class="metric-label">Interval meritev <span class="metric-icon"><Gauge size={17} /></span></div><strong class="metric-value">{current?.intervalMinutes ?? '—'}<span>min</span></strong><p>Podatek iz merilnega vira</p></section>
+				<section class="metric-card"><div class="metric-label">Odčitki z oznako <span class="metric-icon"><Activity size={17} /></span></div><strong class="metric-value">{ready ? flagged : '—'}<span>{ready ? `/ ${measurements.length}` : ''}</span></strong><p>Oznake kakovosti iz podatkovnega vira</p></section>
+			</div>
+			<section class="panel chart-panel" aria-labelledby="chart-title" aria-busy={status === 'loading'}>
+				<div class="panel-heading"><div><h2 id="chart-title">Potek meritev skozi dan</h2><p>{current?.meter.name ?? 'Izbrano merilno mesto'} <span class="text-divider">·</span> Europe/Ljubljana</p></div><span class="subtle-tag">{current ? `${current.intervalMinutes}-minutni odčitki` : 'Dnevni pregled'}</span></div>
+				{#if ready && current}
+					<div class="reading-tabs" role="group" aria-label="Vrsta meritve">{#each current.series as item (item.readingType)}<button class:selected={readingType === item.readingType} aria-pressed={readingType === item.readingType} onclick={() => { readingType = item.readingType; showAll = false; }}>{item.label}{item.unit ? ` · ${item.unit}` : ''}</button>{/each}</div>
+					{#if series && measurements.length}
+						<div class="chart-caption"><span class="legend-key"></span> {series.label} <span class="unit-note">{series.unit ?? 'Enota ni določena'}</span></div>
+						<MeasurementChart {measurements} startUtc={current.startUtc} endUtc={current.endUtc} intervalMinutes={current.intervalMinutes} label={series.label} unit={series.unit} />
+						<p class="chart-explanation">Manjkajoči odčitki prekinejo črto. Časovni zamik GMT loči ure ob premiku ure.</p>
+					{:else}<div class="empty-chart"><Database size={26} /><strong>Za izbrano vrsto meritve na ta dan ni podatkov.</strong><span>Izberi drug datum, merilno mesto ali vrsto meritve.</span></div>{/if}
+					{#if series}<div class="chart-footer"><span>Šifra izbrane vrste</span><code>{series.readingType}</code></div>{/if}
+				{:else}<div class="empty-chart"><ChartNoAxesCombined size={28} /><span>{status === 'loading' || metersLoading ? 'Pripravljam dnevni prikaz …' : 'Graf se prikaže po uspešnem nalaganju meritev.'}</span></div>{/if}
+			</section>
+			<section class="panel table-panel" id="readings" aria-labelledby="table-title">
+				<div class="panel-heading"><div><h2 id="table-title">Posamezni odčitki</h2><p>Izvorne decimalne vrednosti izbrane serije{series?.unit ? ` (${series.unit})` : ''}.</p></div><span class="subtle-tag">{measurements.length} zapisov</span></div>
+				<div class="table-scroll"><table><thead><tr><th scope="col">Čas odčitka</th><th scope="col">Merilno mesto</th><th scope="col">Vrsta</th><th scope="col" class="number-cell">Vrednost{series?.unit ? ` (${series.unit})` : ''}</th><th scope="col">Oznaka kakovosti</th></tr></thead><tbody>
+					{#each visibleRows as row (row.id)}<tr><td class="time-cell"><time datetime={row.timestamp}>{localTime(row.timestamp, true)}</time></td><td>{current?.meter.name}</td><td>{series?.label}</td><td class="number-cell value-cell">{row.value.replace('.', ',')}</td><td><span class:flagged={row.hasQualityFlags} class="quality-tag">{row.hasQualityFlags ? 'Prisotna oznaka' : 'Brez dodatne oznake'}</span>{#if row.hasQualityFlags}<details class="quality-details"><summary>Podrobnosti</summary><code>{JSON.stringify(row.readingQualities)}</code></details>{/if}</td></tr>
+					{:else}<tr><td colspan="5">{status === 'loading' || metersLoading ? 'Nalagam odčitke …' : ready ? 'Za izbrano serijo ni odčitkov.' : 'Odčitki trenutno niso na voljo.'}</td></tr>{/each}
+				</tbody></table></div>
+				<div class="table-footer"><span>Prikazanih {visibleRows.length} od {measurements.length} odčitkov</span>{#if measurements.length > 8}<Button variant="ghost" size="sm" onclick={() => showAll = !showAll}>{showAll ? 'Prikaži manj' : 'Prikaži vse odčitke'}</Button>{/if}</div>
+			</section>
 			<BackendConnection />
-			<section class="source-note" id="data-source"><ShieldCheck size={21} /><div><h2>Pregleden izvor podatkov</h2><p>Vir je <code>{demoDataset.source}</code>. Izsek vsebuje meritve dveh demo merilnih mest za en dan. Pomen šifer in merske enote še preverjamo, zato podatkov ne označujemo kot porabo ali proizvodnjo. Oznaka kakovosti sama po sebi ne pomeni napake meritve.</p></div></section>
+			<section class="source-note" id="data-source"><ShieldCheck size={21} /><div><h2>Pregleden izvor podatkov</h2><p>Merilna mesta in odčitke preberemo iz MySQL prek Rust API-ja. Energijo (kWh) in povprečno moč (kW) prikazujemo v ločenih serijah. Oddaja v omrežje ne predstavlja celotne proizvodnje elektrarne. Vrednosti v tabeli in izvozu ohranijo izvorno decimalno natančnost. Oznaka kakovosti sama po sebi ne pomeni napake meritve.</p></div></section>
 			<footer class="page-footer"><span>Besolar · Razvojni predogled</span><span>Zgodovinski podatki, brez spremljanja v živo</span></footer>
 		</main>
 	</div>
@@ -114,12 +214,20 @@
  .filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 25px; padding: 0 0 25px; border-bottom: 1px solid var(--brand-border); }
  .meter-control { display: flex; align-items: center; gap: 14px; }
  .filter-icon { display: flex; color: var(--brand-olive); }
- .meter-control label, .date-control > span { display: block; margin-bottom: 7px; font-size: 14px; color: var(--brand-sage); }
+ .meter-control label, .date-control > label { display: block; margin-bottom: 7px; font-size: 14px; color: var(--brand-sage); }
  .select-wrap { position: relative; }
  select { width: 205px; max-width: 100%; padding-right: 28px; border: 0; background: transparent; appearance: none; font: inherit; color: var(--brand-forest); font-size: 18px; font-weight: 550; cursor: pointer; }
  .select-wrap :global(svg) { position: absolute; right: 5px; top: 7px; pointer-events: none; color: var(--brand-olive); }
  .date-control { text-align: right; }
- .date-control strong { font-size: 16px; font-weight: 550; }
+ .date-control input { padding: 7px 10px; border: 1px solid var(--brand-border); background: var(--brand-white); color: var(--brand-forest); font: inherit; font-size: 16px; }
+ .state-message { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 24px; padding: 18px; background: var(--brand-pale); font-size: 14px; }
+ .state-message p { margin: 6px 0 0; }
+ .empty-chart { min-height: 250px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: var(--brand-pale); color: var(--brand-sage); text-align: center; font-size: 14px; }
+ .empty-chart strong { color: var(--brand-forest); font-weight: 500; }
+ .chart-explanation { font-size: 12px; color: var(--brand-sage); margin: 10px 0 0; }
+ .quality-details { margin-top: 6px; max-width: 260px; white-space: normal; }
+ .quality-details summary { cursor: pointer; font-size: 12px; }
+ select:disabled { cursor: wait; opacity: 0.6; }
  .date-control small { display: block; margin-top: 5px; font-size: 12px; color: var(--brand-sage); }
  .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 36px; border-bottom: 1px solid var(--brand-border); }
  .metric-card { padding: 17px 20px 24px; border-right: 1px solid var(--brand-border); }
@@ -137,7 +245,7 @@
  .panel-heading p { font-size: 14px; color: var(--brand-sage); margin: 7px 0 0; line-height: 1.5; }
  .text-divider { margin: 0 6px; }
  .subtle-tag { flex-shrink: 0; font-size: 13px; color: var(--brand-sage); }
- .reading-tabs { display: flex; gap: 25px; margin-bottom: 23px; border-bottom: 1px solid var(--brand-border); }
+ .reading-tabs { display: flex; flex-wrap: wrap; gap: 0 25px; margin-bottom: 23px; border-bottom: 1px solid var(--brand-border); }
  .reading-tabs button { border: 0; border-bottom: 3px solid transparent; padding: 10px 0 12px; margin-bottom: -1px; color: var(--brand-sage); font-size: 14px; font-weight: 500; cursor: pointer; }
  .reading-tabs button:hover { color: var(--brand-olive); }
  .reading-tabs button.selected { border-bottom-color: var(--brand-olive); color: var(--brand-forest); }

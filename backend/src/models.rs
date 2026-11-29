@@ -54,3 +54,23 @@ pub struct Measurement {
     pub has_quality_flags: bool,
     pub reading_qualities: serde_json::Value,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn serde_requires_expected_fields_and_types() {
+        let query: DailyMeasurementsQuery =
+            serde_json::from_value(json!({"date": "2026-11-27"})).unwrap();
+        assert_eq!(query.date, "2026-11-27");
+        for value in [
+            json!({}),
+            json!({"date": 123}),
+            json!({"date": "2026-11-27", "extra": true}),
+        ] {
+            assert!(serde_json::from_value::<DailyMeasurementsQuery>(value).is_err());
+        }
+    }
+}

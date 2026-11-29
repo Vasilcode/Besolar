@@ -1,10 +1,11 @@
 mod config;
 mod db;
 mod handlers;
+mod integrity;
 mod measurements;
 mod models;
 
-use axum::{Router, routing::get};
+use axum::{Router, middleware, routing::get};
 
 use crate::config::Config;
 use crate::handlers::{health, list_meters};
@@ -33,7 +34,11 @@ async fn main() -> std::io::Result<()> {
         .route("/api/health", get(health))
         .route("/api/meters", get(list_meters))
         .route("/api/meters/{id}/measurements", get(list_measurements))
-        .with_state(pool);
+        .with_state(pool)
+        .layer(middleware::from_fn_with_state(
+            config.api_hmac_key.clone(),
+            integrity::sign_response,
+        ));
 
     let host = config.backend_host;
     let port = config.backend_port;

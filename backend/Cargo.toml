@@ -14,3 +14,10 @@ sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 better-auth = { version = "=1.0.0-alpha.5", git = "https://github.com/better-auth-rs/better-auth-rs", rev = "23c89f4e51999fe5767804879c82c60249cf9f84", default-features = false, features = ["axum", "seaorm2", "rustls"] }
 sea-orm-macros = "=2.0.0-rc.38"
+
+hmac = "0.12.1"
+sha2 = "0.10"
+hex = "0.4"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

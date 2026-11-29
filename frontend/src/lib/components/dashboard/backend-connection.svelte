@@ -56,7 +56,7 @@
 
 <section id="connection" aria-labelledby="connection-title" class="connection">
 	<div class="connection-heading">
-		<div><h2 id="connection-title">Povezava z backendom</h2><p>Odgovori Rust API-ja. Zgornji graf še vedno uporablja ločen demo izsek.</p></div>
+		<div><h2 id="connection-title">Povezava z backendom</h2><p>Preverjanje delovanja strežnika in dostopa do merilnih mest.</p></div>
 		<Button variant="outline" size="sm" onclick={() => void refresh()} disabled={loading}><RefreshCw size={15} />{loading ? 'Preverjam …' : 'Preveri znova'}</Button>
 	</div>
 	<div class="endpoint-grid" aria-live="polite" aria-atomic="true" aria-busy={loading}>
@@ -71,7 +71,7 @@
 			{#if metersStatus === 'ready'}
 				{#if meters.length}<ul>{#each meters as meter (meter.id)}<li><strong>{meter.name}</strong><span>ID {meter.id}</span></li>{/each}</ul>
 				{:else}<p class="detail">API je vrnil prazen seznam merilnih mest.</p>{/if}
-				<p class="detail">Vir teh imen je API. Ali jih bere iz MySQL, določa izvedba backenda.</p>
+				<p class="detail">Merilna mesta so prebrana iz MySQL prek Rust API-ja.</p>
 			{:else if metersStatus === 'error'}<p class="error-label">Merilnih mest ni mogoče naložiti</p><p class="detail">{metersError}</p>
 			{:else}<p class="detail">{metersStatus === 'loading' ? 'Nalagam merilna mesta …' : 'Čakam na preverjanje.'}</p>{/if}
 		</div>

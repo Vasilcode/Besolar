@@ -2,7 +2,10 @@ use std::{env, net::IpAddr, str::FromStr};
 
 use sqlx::mysql::MySqlConnectOptions;
 
+use crate::integrity::SigningKey;
+
 pub struct Config {
+    pub api_hmac_key: SigningKey,
     pub database_options: MySqlConnectOptions,
     pub db_max_connections: u32,
     pub db_acquire_timeout_secs: u64,
@@ -39,7 +42,11 @@ impl Config {
             .parse()
             .map_err(|_| String::from("BACKEND_HOST mora biti veljaven naslov IP."))?;
 
+        let api_hmac_key = lookup("API_HMAC_KEY")
+            .map_err(|_| String::from("API_HMAC_KEY manjka ali ni veljavno besedilo."))?;
+
         Ok(Self {
+            api_hmac_key: SigningKey::from_hex(&api_hmac_key)?,
             database_options,
             db_max_connections: positive_number(&lookup, "DB_MAX_CONNECTIONS", "5")?,
             db_acquire_timeout_secs: positive_number(&lookup, "DB_ACQUIRE_TIMEOUT_SECS", "5")?,
@@ -87,6 +94,7 @@ mod tests {
                 .iter()
                 .find(|(name, _)| *name == key)
                 .map(|(_, value)| String::from(*value))
+                .or_else(|| (key == "API_HMAC_KEY").then(|| "0b".repeat(32)))
                 .ok_or(env::VarError::NotPresent)
         })
     }
@@ -154,6 +162,24 @@ mod tests {
         ] {
             assert!(config(&[("DATABASE_URL", url)]).is_err());
         }
+    }
+
+    #[test]
+    fn invalid_signing_keys_are_rejected_without_echoing_secrets() {
+        for value in ["", "private-secret", &"0b".repeat(31), &"gg".repeat(32)] {
+            let error = config(&[("DATABASE_URL", TEST_URL), ("API_HMAC_KEY", value)])
+                .err()
+                .expect("invalid signing key must fail");
+            assert!(error.contains("API_HMAC_KEY"));
+            assert!(!error.contains("private-secret"));
+        }
+        assert!(
+            Config::from_lookup(|key| match key {
+                "DATABASE_URL" => Ok(TEST_URL.to_owned()),
+                _ => Err(env::VarError::NotPresent),
+            })
+            .is_err()
+        );
     }
 
     #[test]

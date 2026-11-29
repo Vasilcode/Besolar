@@ -19,3 +19,30 @@ export interface EnergyDataset {
 	meters: Meter[];
 	measurements: Measurement[];
 }
+
+export interface DailyMeasurement {
+	id: string;
+	timestamp: string;
+	value: string;
+	hasQualityFlags: boolean;
+	readingQualities: unknown;
+}
+
+export interface MeasurementSeries {
+	readingType: string;
+	label: string;
+	unit: string | null;
+	quantity: 'energy' | 'power' | 'unknown';
+	direction: 'import' | 'export' | 'unknown';
+	measurements: DailyMeasurement[];
+}
+
+export interface DailyMeasurements {
+	meter: Meter;
+	date: string;
+	timezone: 'Europe/Ljubljana';
+	intervalMinutes: number;
+	startUtc: string;
+	endUtc: string;
+	series: MeasurementSeries[];
+}
