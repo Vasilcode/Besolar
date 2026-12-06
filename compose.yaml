@@ -8,6 +8,11 @@ services:
     environment:
       DATABASE_URL: "mysql://${MYSQL_USER:?Use ./dev}:${MYSQL_PASSWORD:?Use ./dev}@mysql:3306/${MYSQL_DATABASE:?Use ./dev}"
       API_HMAC_KEY: "${API_HMAC_KEY:?Use ./dev}"
+      AUTH_SECRET: "${AUTH_SECRET:?Use ./dev}"
+      AUTH_BASE_URL: "${AUTH_BASE_URL:-http://localhost:5180}"
+      AUTH_TRUSTED_ORIGINS: "${AUTH_TRUSTED_ORIGINS:-http://localhost:5180}"
+      AUTH_MAX_CONCURRENT: "${AUTH_MAX_CONCURRENT:-2}"
+      AUTH_SESSION_TTL_SECS: "${AUTH_SESSION_TTL_SECS:-604800}"
       BACKEND_HOST: "0.0.0.0"
       BACKEND_PORT: "3000"
       DB_MAX_CONNECTIONS: "${DB_MAX_CONNECTIONS-5}"
@@ -16,6 +21,8 @@ services:
       - "127.0.0.1:3001:3000"
     volumes:
       - ./backend/src:/app/src:ro
+      - ./backend/migrations:/app/migrations:ro
+      - ./backend/build.rs:/app/build.rs:ro
       - ./backend/Cargo.toml:/app/Cargo.toml:ro
       - ./backend/Cargo.lock:/app/Cargo.lock:ro
       - backend_target:/app/target
@@ -35,6 +42,7 @@ services:
       target: development
     environment:
       BACKEND_URL: "http://backend:3000"
+      ORIGIN: "${AUTH_BASE_URL:-http://localhost:5180}"
       API_HMAC_KEY: "${API_HMAC_KEY:?Use ./dev}"
     ports:
       - "127.0.0.1:5180:5173"

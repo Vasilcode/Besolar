@@ -29,9 +29,11 @@ pub struct DailyMeasurementsResponse {
     pub date: String,
     pub timezone: &'static str,
     pub interval_minutes: u16,
+    pub timestamp_meaning: &'static str,
     pub start_utc: String,
     pub end_utc: String,
     pub series: Vec<MeasurementSeries>,
+    pub energy_balance: Option<crate::energy::EnergyBalance>,
 }
 
 #[derive(Serialize)]
@@ -43,6 +45,8 @@ pub struct MeasurementSeries {
     pub quantity: &'static str,
     pub direction: &'static str,
     pub measurements: Vec<Measurement>,
+    pub summary: crate::energy::MeasurementSummary,
+    pub analysis: Option<crate::energy::SeriesAnalysis>,
 }
 
 #[derive(Serialize)]

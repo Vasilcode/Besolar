@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "storageTimezone": "UTC",
+  "calendarTimezone": "Europe/Ljubljana",
+  "timestampMeaning": "intervalEnd",
+  "intervalSeconds": 900,
+  "localDaySelection": {
+    "lowerBound": "exclusive",
+    "upperBound": "inclusive"
+  },
+  "apiTimestampMeaning": "intervalEnd",
+  "knownReadingTypes": [
+    {
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "label": "Odjem iz omrežja",
+      "unit": "kWh",
+      "quantity": "energy",
+      "direction": "import",
+      "valueSemantics": "interval_delta"
+    },
+    {
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "label": "Oddaja v omrežje",
+      "unit": "kWh",
+      "quantity": "energy",
+      "direction": "export",
+      "valueSemantics": "interval_delta"
+    },
+    {
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "label": "Povprečna moč odjema",
+      "unit": "kW",
+      "quantity": "power",
+      "direction": "import",
+      "valueSemantics": "interval_average"
+    }
+  ],
+  "unknownReadingTypePolicy": "preserve_raw_exclude_from_semantic_aggregations",
+  "quality": {
+    "emptyOrAbsent": "valid_by_provider_contract",
+    "annotated": "preserve_codes_semantics_pending_authenticated_provider_catalog",
+    "codesObserved": [
+      "1.2.32",
+      "1.4.9",
+      "1.5.259",
+      "2.0.0",
+      "3.7.3",
+      "3.8.0"
+    ]
+  },
+  "differences": {
+    "energyImportMinusExport": "import_kWh - export_kWh",
+    "positiveLabel": "Presežek odjema",
+    "negativeLabel": "Presežek oddaje"
+  },
+  "missingData": "not_zero_no_automatic_interpolation",
+  "averagePowerCheck": {
+    "equation": "power_kW = energy_kWh / 0.25",
+    "pairedCount": 142656,
+    "mismatches": 0
+  }
+}

@@ -9,3 +9,5 @@
 /elektrarna_si_demo.sql
 /elektrarna_si_demo.sql.gz
 /.cargo/config.toml
+
+/backups/

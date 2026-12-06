@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
-import { verifyBackendResponse } from '../src/lib/server/integrity.ts';
+import { framedDigest, requestDigest, verifyBackendResponse } from '../src/lib/server/integrity.ts';
 
 const context = { key: '0b'.repeat(32), method: 'GET', path: '/api/meters/1/measurements?date=2026-11-27', nonce: '0123456789abcdef0123456789abcdef', now: 1800000000 };
 const body = '{"value":"0.12345678901234567890","name":"Čšž"}';
 const timestamp = String(context.now);
-const signature = 'b6d1b64d05e3d24cde1866caced1d519970f4f08b9cd27dd33f01c0e7d3e8789';
+const signature = '6fa3e7943e86e6f3f5a17f60c4f96214778feb71ad0e7f83f98d3abf7c290078';
 const response = (value = body, headers: Record<string, string> = {}, status = 200) => new Response(value, {
 	status, headers: { 'x-besolar-timestamp': timestamp, 'x-besolar-signature': signature, ...headers }
 });
@@ -51,7 +51,36 @@ test('rejects oversized streams before accepting their signature', async () => {
 
 test('verified backend error responses preserve their payload', async () => {
 	const value = '{"error":"Merilno mesto ne obstaja."}';
-	const prefix = `besolar-response-v1\nGET\n${context.path}\n404\n${context.nonce}\n${timestamp}\n`;
+	const prefix = `besolar-response-v2\nGET\n${context.path}\n404\n${context.nonce}\n${timestamp}\n${requestDigest(Buffer.alloc(0), new Headers())}\n${framedDigest([])}\n`;
 	const signed = createHmac('sha256', Buffer.from(context.key, 'hex')).update(prefix).update(value).digest('hex');
 	assert.equal((await verifyBackendResponse(response(value, { 'x-besolar-signature': signed }, 404), context)).toString(), value);
+});
+
+test('response signature covers every Set-Cookie header and its order', async () => {
+	const cookies = ['session=First; HttpOnly; Path=/', 'preference=Second; Path=/'];
+	const cookieHash = framedDigest(cookies.map((cookie) => Buffer.from(cookie)));
+	const prefix = `besolar-response-v2\nGET\n${context.path}\n200\n${context.nonce}\n${timestamp}\n${requestDigest(Buffer.alloc(0), new Headers())}\n${cookieHash}\n`;
+	const signed = createHmac('sha256', Buffer.from(context.key, 'hex')).update(prefix).update(body).digest('hex');
+	const withCookies = (values: string[]) => {
+		const r = response(body, { 'x-besolar-signature': signed });
+		for (const value of values) r.headers.append('set-cookie', value);
+		return r;
+	};
+	assert.equal((await verifyBackendResponse(withCookies(cookies), context)).toString(), body);
+	for (const values of [[], cookies.slice(0, 1), [...cookies].reverse(), ['session=Tampered; HttpOnly; Path=/', cookies[1]]]) {
+		await assert.rejects(verifyBackendResponse(withCookies(values), context));
+	}
+});
+
+test('request binding covers body, cookie, origin and trusted client address without ambiguous framing', () => {
+	const headers = new Headers({ cookie: 'session=First', origin: 'http://localhost:5180', 'x-forwarded-for': '127.0.0.1' });
+	const payload = Buffer.from('{"password":"example"}');
+	const digest = requestDigest(payload, headers);
+	assert.notEqual(digest, requestDigest(Buffer.from('{}'), headers));
+	for (const name of ['cookie', 'origin', 'x-forwarded-for']) {
+		const changed = new Headers(headers); changed.set(name, 'changed');
+		assert.notEqual(digest, requestDigest(payload, changed));
+	}
+	assert.notEqual(framedDigest([Buffer.from('ab'), Buffer.from('c')]), framedDigest([Buffer.from('a'), Buffer.from('bc')]));
+	assert.notEqual(framedDigest([null]), framedDigest([Buffer.alloc(0)]));
 });

@@ -13,6 +13,8 @@ COPY Cargo.toml Cargo.lock ./
 RUN mkdir -p src \
     && printf 'fn main() {}\n' > src/main.rs \
     && cargo fetch --locked
+COPY build.rs ./
+COPY migrations ./migrations
 COPY src ./src
 EXPOSE 3000
 CMD ["cargo", "run", "--locked"]

@@ -1,0 +1,43 @@
+# Dogovorjene dopolnitve elektrarna.si
+
+Zapis 1. decembra 2026 dopolnjuje načrt energetskih izračunov, grafov, financ, letnih časov in osnovnega ter Pro pogleda.
+
+## Glavna produktna usmeritev
+
+Uporabnik je določil: **največja konkurenčna prednost elektrarna.si mora biti preoblikovanje energetskih podatkov v konkretne finančne odločitve.**
+
+Pri izbiri funkcij in oblikovanju prikazov sledimo poti: podatek → razumljiva ugotovitev → izvedljiv ukrep → finančni učinek z razkritimi predpostavkami. Prednost dobijo funkcije, ki uporabniku pomagajo izbrati smiseln ukrep in razumeti njegov učinek na stroške. Grafi in analize to odločitev podpirajo.
+
+Finančne učinke prikažemo samo ob razpoložljivih in potrjenih vhodih. Če cen ali drugih potrebnih podatkov ni, pojasnimo omejitev in pokažemo podprto energijsko ugotovitev. Ocenjeni prihranki ostanejo ločeni od dejanskih plačil, medsebojno odvisnih ukrepov pa ne seštevamo brez skupnega scenarija. Ta usmeritev ne spreminja dogovorjenega obsega trenutne izvedbe 9.1.
+
+## Neto odjem
+
+Neto odjem je prevzeta energija iz omrežja minus oddana energija v omrežje. Pozitivno pomeni presežek odjema, negativno presežek oddaje, ničla izenačeni količini. To je energijski podatek v kWh, ločen od celotne porabe objekta in finančnega rezultata. Jedro ga že računa na skupnih uporabnih intervalih; vmesnik ga izrecno poimenuje in razloži.
+
+## Povezava z Moj Elektro
+
+Potrjen predlog uporabniškega poteka: uporabnik vnese API žeton, identifikator EIMM in začetni ter končni datum. Rust strežnik preveri dostop in prenese odčitke v lokalno bazo. Uporabnik vidi stanje, napredek, zadnji uspešen prenos in morebitno napako. Pregledi in grafi uporabljajo lokalno shranjene podatke.
+
+Uradna [OpenAPI specifikacija](https://docs.informatika.si/mojelektro/api/mojelektro-openapi.yaml) določa `/meter-readings` s parametri `usagePoint`, `startTime`, `endTime`, `option` in avtentikacijo `X-API-TOKEN`. API podpira tudi kataloga `/reading-type` in `/reading-qualities`, ki ju potrebujemo za potrditev registrov in pravil kakovosti. Specifikacija sama ne zagotavlja dostopa vsakega žetona do vsakega mesta, razpoložljive zgodovine ali posebnih omejitev zahtev.
+
+Uvoz meritev sam po sebi ne zagotavlja podatkov o celotni proizvodnji, porabi naprav ali pogodbenih cenah. Te vhodne podatke preverimo in dodamo glede na vir ter pogodbo.
+
+Izvedba integracije sledi posebej, po analitičnem API-ju in ureditvi dostopnih pravic. Ta zapis ni navedba že delujočega prenosa. Trenutna testna baza ostaja vir za razvoj.
+
+Predvidene naloge:
+
+- Lastništvo povezave, merilnega mesta in opravil uvoza se veže na prijavljenega uporabnika oziroma naročnika. Veljavnost dostopa do EIMM preveri tudi ponudnikov API.
+- Žeton gre v telo zahteve do našega strežnika, nato v ponudnikovo glavo `X-API-TOKEN`. Ne zapisujemo ga v URL, lokalno shrambo brskalnika, poročila ali dnevnike.
+- Za redno sinhronizacijo se žeton hrani šifrirano na strežniku, s ključem ločenim od baze. HMAC podpis ni nadomestilo za šifriranje. Za enkratni uvoz lahko pripravimo uporabo brez trajnega shranjevanja žetona.
+- Strežniški naslov ponudnika je nadzorovana konfiguracija. Uporabnik ne določa poljubnega ciljnega URL-ja.
+- Daljša obdobja se prenašajo v omejenih kosih, v ozadju. Velikost in pogostost prilagodimo potrjenim omejitvam ponudnika; ob napakah ohranimo napredek.
+- Uporabimo evidenco `uvozi` ter določimo stanja opravila, lastništvo, ponovne poskuse in preklic. Pri 401/403 uporabniku pojasnimo težavo z dostopom; pri začasnih napakah upoštevamo omejitve in ponudnikov čas ponovnega poskusa, če je na voljo.
+- Ponavljanje uvoza ne podvaja intervalov. Za naknadno popravljene odčitke določimo politiko posodabljanja in sledljivost izvora ter kakovosti.
+- Preverimo časovne meje ponudnikove poizvedbe na majhnem vzorcu; naša pogodba uporablja konec intervala in izbiro `(začetek, konec]` v UTC.
+- Po uvozu osvežimo razpoložljivo obdobje, pokritost, povzetke in grafe. Omogočimo naknadno dopolnitev manjkajočih podatkov in kasneje redno sinhronizacijo.
+
+Razdelek za povezavo naj bo poimenovan »Poveži Moj Elektro«, izvedba prenosa pa »Uvozi meritve«. Vnos EIMM in žetona sam po sebi še ne pomeni uspešne povezave. Uspeh pokažemo po preverjenem dostopu in potrjenem rezultatu uvoza. Petnajstminutna ločljivost ne pomeni podatkov v živo.
+
+## Predlog odseka 9.1
+
+Pregled enajstih priloženih kategorij s skupno 136 vrsticami predlogov in integracij, njihovo vrednotenje in odvisnosti so zapisani v [načrtu odseka 9.1](section-9-1-plan.md). Tretja različica z dne 5. 12. 2026 po uporabnikovi odločitvi omejuje trenutno izvedbo na korake 9.1-A–G, ki uporabljajo obstoječe meritve: kakovost, nočni odjem, osnovno obremenitev, zgodovinska odstopanja, konice, ugotovitve in poročila/izvoz. Obstoječe finance ostanejo vezane na dejansko vnesene cene. Predlogi z manjkajočimi podatki so ohranjeni samo za prihodnje nadgradnje. Izveden in preverjen je korak 9.1-A (kakovost in razpoložljivost); koraki 9.1-B–G sledijo ločeno.

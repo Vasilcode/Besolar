@@ -1,5 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
+use crate::energy::{
+    CalculationWindow, EnergyBalance, SeriesCalculator, SeriesKind, SeriesStatistics,
+    energy_balance,
+};
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::QueryRejection},
@@ -7,8 +11,12 @@ use axum::{
 };
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use chrono_tz::Europe::Ljubljana;
+use futures_util::TryStreamExt;
 use serde_json::Value;
-use sqlx::{FromRow, MySqlPool, types::Json as SqlJson};
+use sqlx::{
+    FromRow, MySqlPool,
+    types::{BigDecimal, Json as SqlJson},
+};
 
 use crate::models::{
     DailyMeasurementsQuery, DailyMeasurementsResponse, ErrorResponse, Measurement,
@@ -17,9 +25,9 @@ use crate::models::{
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
 
-const IMPORT_ENERGY: &str = "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0";
-const EXPORT_ENERGY: &str = "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0";
-const IMPORT_POWER: &str = "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0";
+pub(crate) const IMPORT_ENERGY: &str = "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0";
+pub(crate) const EXPORT_ENERGY: &str = "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0";
+pub(crate) const IMPORT_POWER: &str = "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0";
 
 struct DayWindow {
     start: DateTime<Utc>,
@@ -31,7 +39,7 @@ struct MeasurementRow {
     id: u64,
     reading_type: String,
     cas_utc: NaiveDateTime,
-    vrednost: String,
+    vrednost: BigDecimal,
     reading_qualities: Option<SqlJson<Value>>,
 }
 
@@ -39,7 +47,7 @@ fn api_error(status: StatusCode, message: &'static str) -> ApiError {
     (status, Json(ErrorResponse { error: message }))
 }
 
-fn parse_meter_id(raw: &str) -> Result<u32, ApiError> {
+pub(crate) fn parse_meter_id(raw: &str) -> Result<u32, ApiError> {
     raw.parse::<u32>().ok().filter(|id| *id > 0).ok_or_else(|| {
         api_error(
             StatusCode::BAD_REQUEST,
@@ -74,7 +82,7 @@ fn day_window(raw: &str) -> Result<DayWindow, ApiError> {
     Ok(DayWindow { start, end })
 }
 
-fn series_metadata(reading_type: &str) -> MeasurementSeries {
+pub(crate) fn series_metadata(reading_type: &str) -> MeasurementSeries {
     let (label, unit, quantity, direction) = match reading_type {
         IMPORT_ENERGY => ("Odjem iz omrežja", Some("kWh"), "energy", "import"),
         EXPORT_ENERGY => ("Oddaja v omrežje", Some("kWh"), "energy", "export"),
@@ -88,10 +96,12 @@ fn series_metadata(reading_type: &str) -> MeasurementSeries {
         quantity,
         direction,
         measurements: Vec::new(),
+        summary: Default::default(),
+        analysis: None,
     }
 }
 
-fn has_quality_flags(value: &Value) -> bool {
+pub(crate) fn has_quality_flags(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Array(items) => !items.is_empty(),
@@ -100,38 +110,124 @@ fn has_quality_flags(value: &Value) -> bool {
     }
 }
 
-fn group_measurements(rows: Vec<MeasurementRow>) -> Vec<MeasurementSeries> {
-    let mut series: BTreeMap<String, MeasurementSeries> =
-        [IMPORT_ENERGY, EXPORT_ENERGY, IMPORT_POWER]
-            .into_iter()
-            .map(|code| (code.to_owned(), series_metadata(code)))
-            .collect();
-    for row in rows {
+struct CollectedSeries {
+    series: MeasurementSeries,
+    stats: SeriesStatistics,
+    calculator: Option<SeriesCalculator>,
+}
+struct SeriesCollector(BTreeMap<String, CollectedSeries>);
+
+impl SeriesCollector {
+    fn new(window: CalculationWindow) -> Self {
+        Self(
+            [IMPORT_ENERGY, EXPORT_ENERGY, IMPORT_POWER]
+                .into_iter()
+                .map(|code| {
+                    (
+                        code.to_owned(),
+                        CollectedSeries {
+                            series: series_metadata(code),
+                            stats: SeriesStatistics::default(),
+                            calculator: Some(SeriesCalculator::new(
+                                window,
+                                if code == IMPORT_POWER {
+                                    SeriesKind::AveragePower
+                                } else {
+                                    SeriesKind::Energy
+                                },
+                            )),
+                        },
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    fn push(&mut self, row: MeasurementRow) {
         let qualities = row
             .reading_qualities
             .map(|value| value.0)
             .unwrap_or(Value::Null);
-        let measurement = Measurement {
+        let flagged = has_quality_flags(&qualities);
+        let CollectedSeries {
+            series,
+            stats,
+            calculator,
+        } = match self.0.entry(row.reading_type) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let series = series_metadata(entry.key());
+                entry.insert(CollectedSeries {
+                    series,
+                    stats: SeriesStatistics::default(),
+                    calculator: None,
+                })
+            }
+        };
+        stats.observe(&row.vrednost, flagged);
+        if let Some(calculator) = calculator {
+            calculator.observe(row.cas_utc.and_utc().timestamp(), &row.vrednost, flagged);
+        }
+        series.measurements.push(Measurement {
             id: row.id.to_string(),
             timestamp: row
                 .cas_utc
                 .and_utc()
                 .to_rfc3339_opts(SecondsFormat::Secs, true),
-            value: row.vrednost,
-            has_quality_flags: has_quality_flags(&qualities),
+            value: row.vrednost.normalized().to_plain_string(),
+            has_quality_flags: flagged,
             reading_qualities: qualities,
-        };
-        series
-            .entry(row.reading_type.clone())
-            .or_insert_with(|| series_metadata(&row.reading_type))
-            .measurements
-            .push(measurement);
+        });
     }
-    for item in series.values_mut() {
-        item.measurements
-            .sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+
+    fn finish(self) -> (Vec<MeasurementSeries>, Option<EnergyBalance>) {
+        let balance = self
+            .0
+            .get(IMPORT_ENERGY)
+            .and_then(|s| s.calculator.as_ref())
+            .zip(
+                self.0
+                    .get(EXPORT_ENERGY)
+                    .and_then(|s| s.calculator.as_ref()),
+            )
+            .and_then(|(i, x)| energy_balance(i, x).ok());
+        let series = self
+            .0
+            .into_values()
+            .map(
+                |CollectedSeries {
+                     mut series,
+                     stats,
+                     calculator,
+                 }| {
+                    series.summary = stats.into_summary();
+                    series.analysis = calculator.map(|c| c.analysis());
+                    series
+                },
+            )
+            .collect();
+        (series, balance)
     }
-    series.into_values().collect()
+}
+
+#[cfg(test)]
+fn group_measurements(rows: Vec<MeasurementRow>) -> Vec<MeasurementSeries> {
+    let start = rows
+        .iter()
+        .map(|r| r.cas_utc.and_utc().timestamp())
+        .min()
+        .unwrap_or(900)
+        - 900;
+    let end = rows
+        .iter()
+        .map(|r| r.cas_utc.and_utc().timestamp())
+        .max()
+        .unwrap_or(900);
+    let mut collector = SeriesCollector::new(CalculationWindow::new(start, end, 900).unwrap());
+    for row in rows {
+        collector.push(row);
+    }
+    collector.finish().0
 }
 
 pub async fn list_measurements(
@@ -164,31 +260,45 @@ pub async fn list_measurements(
     let (id, name) =
         meter.ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Merilno mesto ne obstaja."))?;
 
-    let rows = sqlx::query_as::<_, MeasurementRow>(
+    let mut rows = sqlx::query_as::<_, MeasurementRow>(
         "SELECT id, reading_type, cas_utc, vrednost, reading_qualities \
-         FROM meritve WHERE merilno_mesto_id = ? AND cas_utc >= ? AND cas_utc < ? \
+         FROM meritve WHERE merilno_mesto_id = ? AND cas_utc > ? AND cas_utc <= ? \
          ORDER BY reading_type, cas_utc, id",
     )
     .bind(meter_id)
     .bind(window.start.naive_utc())
     .bind(window.end.naive_utc())
-    .fetch_all(&pool)
-    .await
-    .map_err(|_| {
+    .fetch(&pool);
+    let calculation_window =
+        CalculationWindow::new(window.start.timestamp(), window.end.timestamp(), 900).map_err(
+            |_| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Časovnega okna ni mogoče pripraviti.",
+                )
+            },
+        )?;
+    let mut collector = SeriesCollector::new(calculation_window);
+    while let Some(row) = rows.try_next().await.map_err(|_| {
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Meritev trenutno ni mogoče prebrati.",
         )
-    })?;
+    })? {
+        collector.push(row);
+    }
 
+    let (series, energy_balance) = collector.finish();
     Ok(Json(DailyMeasurementsResponse {
         meter: Meter { id, name },
         date: query.date,
         timezone: "Europe/Ljubljana",
         interval_minutes: 15,
+        timestamp_meaning: "intervalEnd",
         start_utc: window.start.to_rfc3339_opts(SecondsFormat::Secs, true),
         end_utc: window.end.to_rfc3339_opts(SecondsFormat::Secs, true),
-        series: group_measurements(rows),
+        series,
+        energy_balance,
     }))
 }
 
@@ -257,14 +367,14 @@ mod tests {
                 id: u64::MAX,
                 reading_type: IMPORT_ENERGY.to_owned(),
                 cas_utc: timestamp,
-                vrednost: "0.12345678901234567890".to_owned(),
+                vrednost: "0.12345678901234567890".parse().unwrap(),
                 reading_qualities: Some(SqlJson(json!([{"readingQualityType": "3.8.0"}]))),
             },
             MeasurementRow {
                 id: 2,
                 reading_type: "unknown-code".to_owned(),
                 cas_utc: timestamp,
-                vrednost: "0.0000".to_owned(),
+                vrednost: "0.0000".parse().unwrap(),
                 reading_qualities: None,
             },
         ];
@@ -275,7 +385,7 @@ mod tests {
             .unwrap();
         assert_eq!(import.unit, Some("kWh"));
         assert_eq!(import.measurements[0].id, u64::MAX.to_string());
-        assert_eq!(import.measurements[0].value, "0.12345678901234567890");
+        assert_eq!(import.measurements[0].value, "0.1234567890123456789");
         assert!(import.measurements[0].has_quality_flags);
         assert_eq!(import.measurements[0].timestamp, "2026-11-27T08:15:00Z");
         let unknown = series

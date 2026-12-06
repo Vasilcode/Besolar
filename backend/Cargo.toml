@@ -4,14 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+bigdecimal = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 axum = "0.8"
 chrono = "0.4"
 chrono-tz = "0.10"
 dotenvy = "0.15.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "mysql", "chrono", "json", "derive"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "mysql", "chrono", "json", "derive", "bigdecimal", "migrate", "macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
 better-auth = { version = "=1.0.0-alpha.5", git = "https://github.com/better-auth-rs/better-auth-rs", rev = "23c89f4e51999fe5767804879c82c60249cf9f84", default-features = false, features = ["axum", "seaorm2", "rustls"] }
 sea-orm-macros = "=2.0.0-rc.38"
 

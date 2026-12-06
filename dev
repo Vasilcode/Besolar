@@ -18,9 +18,11 @@ case "${1:-help}" in
   stop) compose stop ;;
   status) compose ps ;;
   logs) compose logs --tail 100 -f "${2:-backend}" ;;
+  audit) compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -u root --database="$MYSQL_DATABASE" --batch --skip-column-names --raw' < backend/audit/measurements.sql ;;
+  migrate) compose run --rm --no-deps backend cargo run --locked -- migrate ;;
   pdf) shift; compose exec -T backend ironpress "$@" ;;
   *)
-    echo 'Uporaba: ./dev be | fe | up | stop | status | logs [backend|frontend|mysql] | pdf [argumenti]'
+    echo 'Uporaba: ./dev be | fe | up | stop | status | logs [backend|frontend|mysql] | migrate | audit | pdf [argumenti]'
     echo 'Frontend: http://localhost:5180  Backend: http://localhost:3001'
     echo 'FE spremembe se osvežujejo samodejno. Po Rust spremembah ponovi ./dev be.'
     ;;

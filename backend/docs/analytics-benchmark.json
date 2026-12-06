@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-01",
+  "environment": "local development Rust debug, MySQL and SvelteKit proxy, warm database",
+  "timing": "request plus JSON parsing and typed client validation",
+  "byteCount": "UTF-8 length after JSON reserialization of the typed response",
+  "samples": [
+    {
+      "from": "2026-03-29",
+      "to": "2026-03-29",
+      "res": "hour",
+      "milliseconds": 41,
+      "bytes": 71229
+    },
+    {
+      "from": "2026-10-25",
+      "to": "2026-10-25",
+      "res": "hour",
+      "milliseconds": 23,
+      "bytes": 76987
+    },
+    {
+      "from": "2026-11-27",
+      "to": "2026-11-27",
+      "res": "hour",
+      "milliseconds": 22,
+      "bytes": 73704
+    },
+    {
+      "from": "2026-03-15",
+      "to": "2026-04-02",
+      "res": "month",
+      "milliseconds": 65,
+      "bytes": 9541
+    },
+    {
+      "from": "2024-11-14",
+      "to": "2024-11-15",
+      "res": "day",
+      "milliseconds": 12,
+      "bytes": 9225
+    },
+    {
+      "from": "2030-01-01",
+      "to": "2030-01-03",
+      "res": "day",
+      "milliseconds": 6,
+      "bytes": 11235
+    },
+    {
+      "from": "2024-11-14",
+      "to": "2026-11-27",
+      "res": "month",
+      "milliseconds": 1981,
+      "bytes": 81774
+    },
+    {
+      "from": "2026-01-01",
+      "to": "2026-12-31",
+      "res": "day",
+      "milliseconds": 1074,
+      "bytes": 1101793
+    }
+  ]
+}

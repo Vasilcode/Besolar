@@ -1,11 +1,19 @@
+mod analytics;
+mod auth;
+pub mod auth_schema;
 mod config;
 mod db;
+use backend::energy;
 mod handlers;
 mod integrity;
 mod measurements;
+mod migrations;
 mod models;
 
-use axum::{Router, middleware, routing::get};
+use axum::{
+    Router, middleware,
+    routing::{get, post},
+};
 
 use crate::config::Config;
 use crate::handlers::{health, list_meters};
@@ -30,11 +38,38 @@ async fn main() -> std::io::Result<()> {
         std::io::Error::other("Povezava z MySQL ni uspela. Preveri Docker in DATABASE_URL.")
     })?;
 
+    migrations::run(&pool)
+        .await
+        .map_err(std::io::Error::other)?;
+    if std::env::args().nth(1).as_deref() == Some("migrate") {
+        println!("Migracije baze so uspešno izvedene.");
+        return Ok(());
+    }
+
+    let auth_router = auth::router(&config, pool.clone())
+        .await
+        .map_err(std::io::Error::other)?;
     let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/meters", get(list_meters))
         .route("/api/meters/{id}/measurements", get(list_measurements))
+        .route(
+            "/api/meters/{id}/availability",
+            get(analytics::availability),
+        )
+        .route("/api/meters/{id}/analytics", get(analytics::analytics))
+        .route("/api/meters/{id}/quality", get(analytics::quality))
+        .route("/api/meters/{id}/profile", get(analytics::profile))
+        .route("/api/meters/{id}/finance", post(analytics::finance))
+        .route(
+            "/api/meters/{id}/finance-report",
+            post(analytics::finance_report),
+        )
+        .route("/api/meters/{id}/seasons", get(analytics::seasons))
+        .route("/api/meters/{id}/duration", get(analytics::duration_curve))
+        .route("/api/meters/{id}/comparison", get(analytics::comparison))
         .with_state(pool)
+        .nest("/api/auth", auth_router)
         .layer(middleware::from_fn_with_state(
             config.api_hmac_key.clone(),
             integrity::sign_response,

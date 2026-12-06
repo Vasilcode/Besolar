@@ -1,53 +1,78 @@
 <script lang="ts">
+	import { ChartCore, Svg, Axis, Grid, Spline, Points, Highlight, Tooltip } from 'layerchart/svg';
+	import { scaleUtc } from 'd3-scale';
 	import type { DailyMeasurement } from '#lib/types/energy.js';
-	import { dailyPlot, localTime } from '#lib/charts/daily.js';
+	import { dailyPlot, localTime, utcOffset, intervalLabel } from '#lib/charts/daily.js';
 
-	let { measurements, startUtc, endUtc, intervalMinutes, label, unit }: {
+	let { measurements, startUtc, endUtc, intervalMinutes, label, unit, comparison, color = 'var(--data-import)' }: {
 		measurements: DailyMeasurement[];
 		startUtc: string;
 		endUtc: string;
 		intervalMinutes: number;
 		label: string;
 		unit: string | null;
+		comparison?: {measurements:DailyMeasurement[];label:string};
+		color?: string;
 	} = $props();
-	const width = 960;
-	const height = 300;
-	const left = 70;
-	const right = 32;
-	const top = 20;
-	const bottom = 55;
-	const plotHeight = height - top - bottom;
-	const plotWidth = width - left - right;
+
 	let plot = $derived(dailyPlot(measurements, startUtc, endUtc, intervalMinutes));
-	const format = (value: number) => new Intl.NumberFormat('sl-SI', { maximumFractionDigits: 4 }).format(value);
+	let secondary = $derived(comparison ? dailyPlot(comparison.measurements,startUtc,endUtc,intervalMinutes) : null);
+	let data = $derived([
+		...plot.data.map(d=>({...d,group:`primary-${d.group}`,label,color})),
+		...(secondary?.data.map(d=>({...d,group:`secondary-${d.group}`,label:comparison!.label,color:'var(--data-export)'}))??[])
+	]);
+	let marked = $derived(data.filter((point) => point.row.hasQualityFlags));
+	const formatter = new Intl.NumberFormat('sl-SI', { maximumFractionDigits: 4 });
+	const format = (value: number) => formatter.format(value);
+	const axisTime = (value: Date | number) => {
+		const timestamp = Number(value);
+
+		return `${timestamp === plot.end ? '24:00' : localTime(timestamp)}\n${utcOffset(timestamp)}`;
+	};
 </script>
 
-<div class="chart" role="img" aria-label={`${label}${unit ? ` (${unit})` : ''}. Lokalni čas Europe/Ljubljana. Prekinitve pomenijo manjkajoče odčitke. Natančne vrednosti so v spodnji tabeli.`}>
-	<svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-		{#each [0, 1, 2, 3, 4] as tick}
-			{@const y = top + (tick / 4) * plotHeight}
-			<line x1={left} x2={width - right} y1={y} y2={y} stroke="var(--brand-border)" stroke-width="0.6" />
-			<text x={left - 12} {y} dy="4" text-anchor="end">{format(plot.maximum - (plot.maximum - plot.minimum) * tick / 4)}</text>
-		{/each}
-		{#each plot.ticks as timestamp}
-			{@const x = left + (timestamp - plot.start) / (plot.end - plot.start) * plotWidth}
-			<text {x} y={height - 28} text-anchor="middle">{timestamp === plot.end ? '24:00' : localTime(timestamp)}</text>
-			<text class="offset" {x} y={height - 9} text-anchor="middle">{new Intl.DateTimeFormat('en', { timeZone: 'Europe/Ljubljana', timeZoneName: 'shortOffset' }).formatToParts(new Date(timestamp)).find((part) => part.type === 'timeZoneName')?.value}</text>
-		{/each}
-		{#each plot.segments as segment}
-			<polyline points={segment.map((point) => `${left + point.x * plotWidth},${top + (1 - point.y) * plotHeight}`).join(' ')} fill="none" stroke="var(--brand-olive)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
-			{#each segment as point}
-				<circle cx={left + point.x * plotWidth} cy={top + (1 - point.y) * plotHeight} r={segment.length === 1 || point.row.hasQualityFlags ? 3.5 : 2} fill={point.row.hasQualityFlags ? 'var(--brand-lime)' : 'var(--brand-olive)'} stroke="var(--brand-olive)" stroke-width="0.7">
-					<title>{localTime(point.row.timestamp, true)} · {point.row.value.replace('.', ',')} {unit ?? ''}{point.row.hasQualityFlags ? ' · Prisotna oznaka kakovosti' : ''}</title>
-				</circle>
-			{/each}
-		{/each}
-	</svg>
+<div class="chart" role="group" aria-label={`${comparison ? `${label} in ${comparison.label}` : label}${unit ? ` (${unit})` : ''}. Lokalni čas Europe/Ljubljana. Prekinitve pomenijo manjkajoče odčitke. Natančne vrednosti so v spodnji tabeli.`}>
+	<ChartCore
+		{data} x="time" y="value" valueAxis="y" xScale={scaleUtc()}
+		xDomain={[new Date(plot.start), new Date(plot.end)]} yDomain={[Math.min(plot.minimum, secondary?.minimum??plot.minimum), Math.max(plot.maximum, secondary?.maximum??plot.maximum)]}
+		xNice={false} yNice={false} height={320} motion="none"
+		padding={{ top: 16, right: 25, bottom: 64, left: 68 }}
+		series={[{ key: 'value', label, value: 'value', color }]}
+		tooltipContext={{ mode: 'quadtree-x' }}
+	>
+		{#snippet children()}
+			<Svg>
+				<Grid y={{ stroke: 'var(--border)', strokeWidth: 0.6 }} />
+				<Spline g="group" stroke={(d:{color:string})=>d.color} strokeWidth={2.5} motion="none" />
+				<Points data={data.filter(d=>d.color===color)} r={2} fill={color} stroke="var(--background)" strokeWidth={0.5} />
+				{#if comparison}<Points data={data.filter(d=>d.color==='var(--data-export)')} r={2} fill="var(--data-export)" stroke="var(--background)" strokeWidth={0.5} />{/if}
+				{#if marked.length}<Points data={marked} r={3.5} fill="var(--chart-mark)" stroke="var(--chart-mark-stroke)" strokeWidth={1} />{/if}
+				<Axis placement="left" ticks={5} {format} tickMarks={false} tickLabelProps={{ stroke: 'none', strokeWidth: 0, fontSize: 12 }} />
+				<Axis placement="bottom" ticks={plot.ticks.map((value) => new Date(value))} format={axisTime} tickMultiline tickOcclusion tickMarks={false} tickLabelProps={{ stroke: 'none', strokeWidth: 0, fontSize: 12, lineHeight: '16px' }} />
+				<Highlight lines points />
+			</Svg>
+			<Tooltip.Root variant="none" motion="none" fadeDuration={0}>
+				{#snippet children({ data: point })}
+					<div class="reading-tooltip" data-testid="reading-tooltip">
+						<time datetime={point.row.timestamp}>{intervalLabel(point.row.timestamp, intervalMinutes)}</time>
+						<span>{point.label}</span>
+						<strong>{point.row.value.replace('.', ',')} <small>{unit ?? 'Enota ni določena'}</small></strong>
+						{#if point.row.hasQualityFlags}<p>Prisotna oznaka kakovosti</p>{/if}
+					</div>
+				{/snippet}
+			</Tooltip.Root>
+		{/snippet}
+	</ChartCore>
 </div>
 
 <style>
-	.chart { width: 100%; overflow-x: auto; }
-	svg { display: block; width: 100%; min-width: 640px; }
-	text { font: 13px 'Geist Variable', sans-serif; fill: var(--brand-sage); }
-	.offset { font-size: 10px; }
+	.chart { width: 100%; min-width: 0; color: var(--muted-foreground); }
+	.chart :global(.lc-axis text) { fill: var(--muted-foreground); font-family: 'Geist Variable', sans-serif; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: 0; stroke: none; stroke-width: 0; paint-order: normal; text-shadow: none; }
+	.chart :global(.lc-axis.placement-bottom text) { fill: var(--foreground); }
+	.chart :global(.lc-axis.placement-bottom text tspan:nth-child(2)) { fill: var(--muted-foreground); font-size: 11px; }
+	.reading-tooltip { display: grid; gap: 7px; min-width: 170px; max-width: 260px; padding: 13px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--popover); color: var(--foreground); box-shadow: 0 3px 12px #243c2f14; font-size: 13px; }
+	.reading-tooltip time { color: var(--muted-foreground); font-size: 12px; }
+	.reading-tooltip strong { font-size: 20px; font-weight: 550; font-variant-numeric: tabular-nums; }
+	.reading-tooltip small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+	.reading-tooltip p { margin: 0; font-size: 12px; color: var(--chart-line); }
 </style>

@@ -5,6 +5,11 @@ use sqlx::mysql::MySqlConnectOptions;
 use crate::integrity::SigningKey;
 
 pub struct Config {
+    pub auth_secret: String,
+    pub auth_base_url: String,
+    pub auth_trusted_origins: Vec<String>,
+    pub auth_session_ttl_secs: i64,
+    pub auth_max_concurrent: usize,
     pub api_hmac_key: SigningKey,
     pub database_options: MySqlConnectOptions,
     pub db_max_connections: u32,
@@ -45,7 +50,45 @@ impl Config {
         let api_hmac_key = lookup("API_HMAC_KEY")
             .map_err(|_| String::from("API_HMAC_KEY manjka ali ni veljavno besedilo."))?;
 
+        let auth_secret = lookup("AUTH_SECRET")
+            .map_err(|_| String::from("AUTH_SECRET manjka ali ni veljavno besedilo."))?;
+        if auth_secret.len() < 32 || auth_secret == api_hmac_key {
+            return Err(String::from(
+                "AUTH_SECRET mora biti ločena skrivnost z najmanj 32 znaki.",
+            ));
+        }
+        let auth_base_url = origin(&read_or_default(
+            &lookup,
+            "AUTH_BASE_URL",
+            "http://localhost:5180",
+        )?)?;
+        let auth_trusted_origins =
+            read_or_default(&lookup, "AUTH_TRUSTED_ORIGINS", &auth_base_url)?
+                .split(',')
+                .map(|value| origin(value.trim()))
+                .collect::<Result<Vec<_>, _>>()?;
+        if !auth_trusted_origins.contains(&auth_base_url) {
+            return Err(String::from(
+                "AUTH_TRUSTED_ORIGINS mora vključevati AUTH_BASE_URL.",
+            ));
+        }
+        let auth_session_ttl_secs: i64 =
+            positive_number(&lookup, "AUTH_SESSION_TTL_SECS", "604800")?;
+        if !(3600..=2_592_000).contains(&auth_session_ttl_secs) {
+            return Err(String::from(
+                "AUTH_SESSION_TTL_SECS mora biti med 3600 in 2592000.",
+            ));
+        }
+        let auth_max_concurrent: usize = positive_number(&lookup, "AUTH_MAX_CONCURRENT", "2")?;
+        if auth_max_concurrent > 16 {
+            return Err(String::from("AUTH_MAX_CONCURRENT mora biti med 1 in 16."));
+        }
         Ok(Self {
+            auth_max_concurrent,
+            auth_secret,
+            auth_base_url,
+            auth_trusted_origins,
+            auth_session_ttl_secs,
             api_hmac_key: SigningKey::from_hex(&api_hmac_key)?,
             database_options,
             db_max_connections: positive_number(&lookup, "DB_MAX_CONNECTIONS", "5")?,
@@ -54,6 +97,29 @@ impl Config {
             backend_port: positive_number(&lookup, "BACKEND_PORT", "3000")?,
         })
     }
+}
+
+fn origin(value: &str) -> Result<String, String> {
+    let invalid = || {
+        String::from(
+            "Prijavni izvor mora biti naslov http(s) brez poti, poizvedbe ali prijavnih podatkov.",
+        )
+    };
+    let uri: axum::http::Uri = value.parse().map_err(|_| invalid())?;
+    if !matches!(uri.scheme_str(), Some("http" | "https"))
+        || uri.authority().is_none_or(|authority| {
+            authority.as_str().contains('@') || authority.host().contains('*')
+        })
+        || uri.path() != "/"
+        || uri.query().is_some()
+    {
+        return Err(invalid());
+    }
+    Ok(format!(
+        "{}://{}",
+        uri.scheme_str().unwrap(),
+        uri.authority().unwrap()
+    ))
 }
 
 fn read_or_default(
@@ -95,6 +161,10 @@ mod tests {
                 .find(|(name, _)| *name == key)
                 .map(|(_, value)| String::from(*value))
                 .or_else(|| (key == "API_HMAC_KEY").then(|| "0b".repeat(32)))
+                .or_else(|| {
+                    (key == "AUTH_SECRET")
+                        .then(|| "public-test-auth-secret-32-characters".to_owned())
+                })
                 .ok_or(env::VarError::NotPresent)
         })
     }
@@ -178,6 +248,30 @@ mod tests {
                 "DATABASE_URL" => Ok(TEST_URL.to_owned()),
                 _ => Err(env::VarError::NotPresent),
             })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn auth_settings_reject_invalid_origins_secrets_and_lifetimes() {
+        for (key, value) in [
+            ("AUTH_SECRET", "short"),
+            ("AUTH_BASE_URL", "http://localhost:5180/path"),
+            ("AUTH_BASE_URL", "https://user:password@example.com"),
+            ("AUTH_TRUSTED_ORIGINS", "https://*.example.com"),
+            ("AUTH_TRUSTED_ORIGINS", "https://other.example.com"),
+            ("AUTH_MAX_CONCURRENT", "0"),
+            ("AUTH_MAX_CONCURRENT", "17"),
+            ("AUTH_SESSION_TTL_SECS", "0"),
+            ("AUTH_SESSION_TTL_SECS", "2592001"),
+        ] {
+            assert!(config(&[("DATABASE_URL", TEST_URL), (key, value)]).is_err());
+        }
+        assert!(
+            config(&[
+                ("DATABASE_URL", TEST_URL),
+                ("AUTH_SECRET", &"0b".repeat(32))
+            ])
             .is_err()
         );
     }

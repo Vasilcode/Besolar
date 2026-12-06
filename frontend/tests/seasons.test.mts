@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';import test from 'node:test';
+import {getSeasonalAnalytics,ApiError} from '../src/lib/api/client.ts';
+const json=(body:unknown):typeof fetch=>async()=>new Response(JSON.stringify(body));
+function fixture(){
+ const value={intervalCount:96,energyKwh:'1',averagePowerKw:'0.041666666667',maximumPowerKw:'1',peakIntervalEndUtc:'2026-11-26T23:15:00Z'};
+ const analysis={valueBasis:'availableIntervals',qualityStatus:'unannotated',divisionDecimalPlaces:12,coverage:{expectedIntervals:96,receivedIntervals:96,usableIntervals:96,missingIntervals:0,duplicateIntervals:0,invalidReadings:0,annotatedIntervals:0,unannotatedIntervals:96,coveredSeconds:86400,receivedPercent:'100',usablePercent:'100',status:'complete'},available:value,unannotated:value};
+ const energy={intervalCount:96,importEnergyKwh:'1',exportEnergyKwh:'1',netImportKwh:'0',direction:'balanced'};
+ const summary={series:[{readingType:'import',label:'Odjem',unit:'kWh',quantity:'energy',direction:'import',analysis:structuredClone(analysis)},{readingType:'export',label:'Oddaja',unit:'kWh',quantity:'energy',direction:'export',analysis:structuredClone(analysis)},{readingType:'power',label:'Moč',unit:'kW',quantity:'power',direction:'import',analysis:{...structuredClone(analysis),available:{...value,energyKwh:null},unannotated:{...value,energyKwh:null}}}],energyBalance:{valueBasis:'matchedIntervals',expectedIntervals:96,matchedIntervals:96,complete:true,annotatedIntervals:0,available:energy,unannotated:energy}};
+ return {meter:{id:1,name:'SE Demo 01'},from:'2026-11-27',to:'2026-11-27',timezone:'Europe/Ljubljana',intervalMinutes:15,seasons:[{kind:'autumn',label:'Jesen 2026',seasonFrom:'2026-09-01',seasonTo:'2026-11-30',from:'2026-11-27',to:'2026-11-27',calendarPartial:true,selectedDays:1,seasonDays:91,expectedSeasonIntervals:8740,startUtc:'2026-11-26T23:00:00Z',endUtc:'2026-11-27T23:00:00Z',complete:false,summary,dailyAverage:{importKwh:'1',exportKwh:'1',netImportKwh:'0'}}]};
+}
+test('seasonal client distinguishes selected complete days from a partial whole season and preserves server daily averages',async()=>{const d=fixture();assert.deepEqual(await getSeasonalAnalytics(1,d.from,d.to,json(d)),d);});
+test('seasonal client rejects wrong calendar boundaries, season identity, completeness and missing average semantics',async()=>{
+ for(const mutate of [(d:ReturnType<typeof fixture>)=>{d.seasons[0].kind='winter';},(d:ReturnType<typeof fixture>)=>{d.seasons[0].calendarPartial=false;},(d:ReturnType<typeof fixture>)=>{d.seasons[0].complete=true;},(d:ReturnType<typeof fixture>)=>{d.seasons[0].selectedDays=2;},(d:ReturnType<typeof fixture>)=>{d.seasons[0].expectedSeasonIntervals=96;},(d:ReturnType<typeof fixture>)=>{d.seasons[0].dailyAverage.importKwh=null as never;},(d:ReturnType<typeof fixture>)=>{d.seasons[0].dailyAverage.netImportKwh='NaN';},(d:ReturnType<typeof fixture>)=>{d.seasons[0].from='2026-11-26';}]){const d=fixture();mutate(d);await assert.rejects(getSeasonalAnalytics(1,'2026-11-27','2026-11-27',json(d)),ApiError);}
+ await assert.rejects(getSeasonalAnalytics(1,'2020-01-01','2026-01-01'),ApiError);
+});

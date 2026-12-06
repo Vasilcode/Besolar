@@ -47,25 +47,90 @@
  --sidebar-ring: var(--brand-lime);
 }
 
+:root {
+ --text-accent: var(--brand-olive);
+ --field-border: var(--brand-sage);
+ --button-bg: var(--brand-forest);
+ --button-text: var(--brand-white);
+ --button-hover: var(--brand-olive);
+ --diagram-background: var(--brand-pale);
+ --diagram-panel: var(--brand-olive);
+ --diagram-frame: var(--brand-forest);
+ --diagram-cell: var(--brand-border);
+ --diagram-ink: var(--brand-olive);
+ --diagram-muted: var(--brand-border);
+ --diagram-surface: var(--brand-pale);
+ --diagram-text: var(--brand-forest);
+ --data-positive: #12784A;
+ --data-negative: #C24132;
+ --data-import: #2563EB;
+ --data-export: #C65D11;
+ --data-average: #2563EB;
+ --data-peak: #8051C9;
+ --heat-1: #CFE8F3;
+ --heat-2: #73B8D5;
+ --heat-3: #F6DF92;
+ --heat-4: #EC9944;
+ --heat-5: #C74333;
+ --chart-line: var(--data-import);
+ --chart-mark: var(--brand-lime);
+ --chart-mark-stroke: var(--brand-forest);
+ color-scheme: light;
+}
+
 .dark {
- --background: var(--brand-forest);
- --foreground: var(--brand-white);
- --card: var(--brand-forest);
- --card-foreground: var(--brand-white);
- --popover: var(--brand-forest);
- --popover-foreground: var(--brand-white);
+ --background: #15231C;
+ --foreground: #DDE7CE;
+ --card: #1C2E24;
+ --card-foreground: var(--foreground);
+ --popover: #1C2E24;
+ --popover-foreground: var(--foreground);
  --primary: var(--brand-lime);
  --primary-foreground: var(--brand-forest);
- --secondary: var(--brand-olive);
- --secondary-foreground: var(--brand-white);
- --muted: var(--brand-forest);
- --muted-foreground: var(--brand-border);
+ --secondary: #293F31;
+ --secondary-foreground: var(--foreground);
+ --muted: #1C2E24;
+ --muted-foreground: #B8C6AE;
  --accent: var(--brand-lime);
  --accent-foreground: var(--brand-forest);
  --destructive: var(--brand-pale);
- --border: var(--brand-sage);
- --input: var(--brand-border);
+ --border: #435846;
+ --input: #83957F;
  --ring: var(--brand-lime);
+ --text-accent: var(--brand-lime);
+ --field-border: #83957F;
+ --button-bg: var(--brand-lime);
+ --button-text: var(--brand-forest);
+ --button-hover: var(--brand-pale);
+ --diagram-background: #1C2E24;
+ --diagram-panel: #536F2F;
+ --diagram-frame: #B8C6AE;
+ --diagram-cell: #CAD5BF;
+ --diagram-ink: #B5C638;
+ --diagram-muted: #536B53;
+ --diagram-surface: #1C2E24;
+ --diagram-text: #DDE7CE;
+ --data-positive: #75D79B;
+ --data-negative: #FF9D8F;
+ --data-import: #73B5FF;
+ --data-export: #FFB366;
+ --data-average: #73B5FF;
+ --data-peak: #C4A1FF;
+ --heat-1: #183E64;
+ --heat-2: #236C8E;
+ --heat-3: #B09A42;
+ --heat-4: #DC8A36;
+ --heat-5: #F16B52;
+ --chart-line: var(--data-import);
+ --chart-mark: var(--brand-pale);
+ --chart-mark-stroke: var(--brand-olive);
+ --chart-1: var(--chart-line);
+ --chart-2: var(--brand-pale);
+ --chart-3: var(--muted-foreground);
+ --chart-4: var(--chart-mark);
+ --chart-5: var(--border);
+ --sidebar: #192A20;
+ color-scheme: dark;
 }
 
 @theme inline {
@@ -115,8 +180,10 @@
 		@apply border-border outline-ring/50;
 	}
 	body {
+		margin: 0;
 		@apply bg-background text-foreground;
 	}
+	select option { background: var(--background); color: var(--foreground); }
 	html {
 		@apply font-sans;
 	}

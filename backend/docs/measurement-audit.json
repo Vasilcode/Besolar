@@ -1,0 +1,404 @@
+{
+  "auditDate": "2026-12-01",
+  "database": "local_demo",
+  "readOnly": true,
+  "timestampMeaningConfirmedBy": "project_owner",
+  "timestampMeaning": "intervalEnd",
+  "officialOpenApi": "https://docs.informatika.si/mojelektro/api/mojelektro-openapi.yaml",
+  "openApiSha256": "0fe3d8a9d4d52ef8fc5307393206662eff70d3a912d99ad331195f5057e56912",
+  "results": [
+    {
+      "meters": 2,
+      "offGrid": 0,
+      "section": "overview",
+      "measurements": 428352,
+      "readingTypes": 3,
+      "timezoneAvailable": true
+    },
+    {
+      "count": 71424,
+      "lastUtc": "2026-11-27 23:00:00.000000",
+      "maximum": "2.55600000000000000000",
+      "meterId": 1,
+      "minimum": "0.00000000000000000000",
+      "section": "series",
+      "firstUtc": "2024-11-13 23:15:00.000000",
+      "zeroCount": 12640,
+      "rawValueSum": "33064.45200000000000000000",
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "negativeCount": 0,
+      "annotatedCount": 571
+    },
+    {
+      "count": 71328,
+      "lastUtc": "2026-11-27 23:00:00.000000",
+      "maximum": "10.22400000000000000000",
+      "meterId": 1,
+      "minimum": "0.00000000000000000000",
+      "section": "series",
+      "firstUtc": "2024-11-14 23:15:00.000000",
+      "zeroCount": 12631,
+      "rawValueSum": "131970.49600000000000000000",
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "negativeCount": 0,
+      "annotatedCount": 571
+    },
+    {
+      "count": 71424,
+      "lastUtc": "2026-11-27 23:00:00.000000",
+      "maximum": "3.52100000000000000000",
+      "meterId": 1,
+      "minimum": "0.00000000000000000000",
+      "section": "series",
+      "firstUtc": "2024-11-13 23:15:00.000000",
+      "zeroCount": 38571,
+      "rawValueSum": "28474.33120000000000000000",
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "negativeCount": 0,
+      "annotatedCount": 476
+    },
+    {
+      "count": 71424,
+      "lastUtc": "2026-11-27 23:00:00.000000",
+      "maximum": "0.01300000000000000000",
+      "meterId": 4,
+      "minimum": "0.00000000000000000000",
+      "section": "series",
+      "firstUtc": "2024-11-13 23:15:00.000000",
+      "zeroCount": 34204,
+      "rawValueSum": "124.89100000000000000000",
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "negativeCount": 0,
+      "annotatedCount": 10
+    },
+    {
+      "count": 71328,
+      "lastUtc": "2026-11-27 23:00:00.000000",
+      "maximum": "0.05200000000000000000",
+      "meterId": 4,
+      "minimum": "0.00000000000000000000",
+      "section": "series",
+      "firstUtc": "2024-11-14 23:15:00.000000",
+      "zeroCount": 34169,
+      "rawValueSum": "498.74400000000000000000",
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "negativeCount": 0,
+      "annotatedCount": 10
+    },
+    {
+      "count": 71424,
+      "lastUtc": "2026-11-27 23:00:00.000000",
+      "maximum": "9.58700000000000000000",
+      "meterId": 4,
+      "minimum": "0.00000000000000000000",
+      "section": "series",
+      "firstUtc": "2024-11-13 23:15:00.000000",
+      "zeroCount": 36036,
+      "rawValueSum": "88358.34600000000000000000",
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "negativeCount": 0,
+      "annotatedCount": 10
+    },
+    {
+      "meterId": 1,
+      "section": "cadence",
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "non900SecondSteps": 0,
+      "maximumStepSeconds": 900
+    },
+    {
+      "meterId": 1,
+      "section": "cadence",
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "non900SecondSteps": 0,
+      "maximumStepSeconds": 900
+    },
+    {
+      "meterId": 1,
+      "section": "cadence",
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "non900SecondSteps": 0,
+      "maximumStepSeconds": 900
+    },
+    {
+      "meterId": 4,
+      "section": "cadence",
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "non900SecondSteps": 0,
+      "maximumStepSeconds": 900
+    },
+    {
+      "meterId": 4,
+      "section": "cadence",
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "non900SecondSteps": 0,
+      "maximumStepSeconds": 900
+    },
+    {
+      "meterId": 4,
+      "section": "cadence",
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "non900SecondSteps": 0,
+      "maximumStepSeconds": 900
+    },
+    {
+      "groups": 0,
+      "section": "duplicates"
+    },
+    {
+      "section": "sourceTime",
+      "unparseable": 0,
+      "utcMismatch": 0,
+      "ljubljanaMismatch": 0
+    },
+    {
+      "code": "1.2.32",
+      "count": 81,
+      "section": "qualityCode"
+    },
+    {
+      "code": "1.4.9",
+      "count": 9,
+      "section": "qualityCode"
+    },
+    {
+      "code": "1.5.259",
+      "count": 1341,
+      "section": "qualityCode"
+    },
+    {
+      "code": "2.0.0",
+      "count": 120,
+      "section": "qualityCode"
+    },
+    {
+      "code": "3.7.3",
+      "count": 192,
+      "section": "qualityCode"
+    },
+    {
+      "code": "3.8.0",
+      "count": 1503,
+      "section": "qualityCode"
+    },
+    {
+      "meterId": 1,
+      "section": "powerCheck",
+      "energyCount": 71424,
+      "pairedCount": 71328,
+      "mismatchCount": 0,
+      "missingPowerCount": 96,
+      "missingPowerLastUtc": "2024-11-14 23:00:00.000000",
+      "missingPowerFirstUtc": "2024-11-13 23:15:00.000000",
+      "maximumAbsoluteDifference": "0.00000000000000000000"
+    },
+    {
+      "meterId": 4,
+      "section": "powerCheck",
+      "energyCount": 71424,
+      "pairedCount": 71328,
+      "mismatchCount": 0,
+      "missingPowerCount": 96,
+      "missingPowerLastUtc": "2024-11-14 23:00:00.000000",
+      "missingPowerFirstUtc": "2024-11-13 23:15:00.000000",
+      "maximumAbsoluteDifference": "0.00000000000000000000"
+    },
+    {
+      "count": 71424,
+      "meterId": 1,
+      "section": "pairedEnergy",
+      "bothPositiveCount": 20274,
+      "missingExportCount": 0
+    },
+    {
+      "count": 71424,
+      "meterId": 4,
+      "section": "pairedEnergy",
+      "bothPositiveCount": 1188,
+      "missingExportCount": 0
+    },
+    {
+      "days92": 2,
+      "days100": 2,
+      "lastDay": "2026-11-27",
+      "meterId": 1,
+      "section": "dailyCoverage",
+      "firstDay": "2024-11-14",
+      "presentDays": 744,
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "timestampMeaning": "intervalEnd",
+      "completePresentDays": 744,
+      "incompletePresentDays": 0,
+      "missingWithinPresentDays": 0.0
+    },
+    {
+      "days92": 2,
+      "days100": 2,
+      "lastDay": "2026-11-27",
+      "meterId": 1,
+      "section": "dailyCoverage",
+      "firstDay": "2024-11-15",
+      "presentDays": 743,
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "timestampMeaning": "intervalEnd",
+      "completePresentDays": 743,
+      "incompletePresentDays": 0,
+      "missingWithinPresentDays": 0.0
+    },
+    {
+      "days92": 2,
+      "days100": 2,
+      "lastDay": "2026-11-27",
+      "meterId": 1,
+      "section": "dailyCoverage",
+      "firstDay": "2024-11-14",
+      "presentDays": 744,
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "timestampMeaning": "intervalEnd",
+      "completePresentDays": 744,
+      "incompletePresentDays": 0,
+      "missingWithinPresentDays": 0.0
+    },
+    {
+      "days92": 2,
+      "days100": 2,
+      "lastDay": "2026-11-27",
+      "meterId": 4,
+      "section": "dailyCoverage",
+      "firstDay": "2024-11-14",
+      "presentDays": 744,
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "timestampMeaning": "intervalEnd",
+      "completePresentDays": 744,
+      "incompletePresentDays": 0,
+      "missingWithinPresentDays": 0.0
+    },
+    {
+      "days92": 2,
+      "days100": 2,
+      "lastDay": "2026-11-27",
+      "meterId": 4,
+      "section": "dailyCoverage",
+      "firstDay": "2024-11-15",
+      "presentDays": 743,
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "timestampMeaning": "intervalEnd",
+      "completePresentDays": 743,
+      "incompletePresentDays": 0,
+      "missingWithinPresentDays": 0.0
+    },
+    {
+      "days92": 2,
+      "days100": 2,
+      "lastDay": "2026-11-27",
+      "meterId": 4,
+      "section": "dailyCoverage",
+      "firstDay": "2024-11-14",
+      "presentDays": 744,
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "timestampMeaning": "intervalEnd",
+      "completePresentDays": 744,
+      "incompletePresentDays": 0,
+      "missingWithinPresentDays": 0.0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 96,
+      "maximum": "2.01600000000000000000",
+      "meterId": 1,
+      "section": "dayExample",
+      "lastEndUtc": "2026-11-27 23:00:00.000000",
+      "firstEndUtc": "2026-11-26 23:15:00.000000",
+      "rawValueSum": "105.05300000000000000000",
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "annotatedCount": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 96,
+      "maximum": "8.06400000000000000000",
+      "meterId": 1,
+      "section": "dayExample",
+      "lastEndUtc": "2026-11-27 23:00:00.000000",
+      "firstEndUtc": "2026-11-26 23:15:00.000000",
+      "rawValueSum": "420.21200000000000000000",
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "annotatedCount": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 96,
+      "maximum": "0.00000000000000000000",
+      "meterId": 1,
+      "section": "dayExample",
+      "lastEndUtc": "2026-11-27 23:00:00.000000",
+      "firstEndUtc": "2026-11-26 23:15:00.000000",
+      "rawValueSum": "0.00000000000000000000",
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "annotatedCount": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 96,
+      "maximum": "0.00400000000000000000",
+      "meterId": 4,
+      "section": "dayExample",
+      "lastEndUtc": "2026-11-27 23:00:00.000000",
+      "firstEndUtc": "2026-11-26 23:15:00.000000",
+      "rawValueSum": "0.30200000000000000000",
+      "readingType": "32.0.2.4.1.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "annotatedCount": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 96,
+      "maximum": "0.01600000000000000000",
+      "meterId": 4,
+      "section": "dayExample",
+      "lastEndUtc": "2026-11-27 23:00:00.000000",
+      "firstEndUtc": "2026-11-26 23:15:00.000000",
+      "rawValueSum": "1.20800000000000000000",
+      "readingType": "32.0.2.4.1.2.37.0.0.0.0.0.0.0.0.3.38.0",
+      "annotatedCount": 0
+    },
+    {
+      "date": "2026-11-27",
+      "count": 96,
+      "maximum": "0.00300000000000000000",
+      "meterId": 4,
+      "section": "dayExample",
+      "lastEndUtc": "2026-11-27 23:00:00.000000",
+      "firstEndUtc": "2026-11-26 23:15:00.000000",
+      "rawValueSum": "0.00900000000000000000",
+      "readingType": "32.0.2.4.19.2.12.0.0.0.0.0.0.0.0.3.72.0",
+      "annotatedCount": 0
+    },
+    {
+      "endUtc": "2026-11-26 23:15:00.000000",
+      "meterId": 1,
+      "section": "intervalExample",
+      "originalEnd": "2026-11-27T00:15:00+01:00",
+      "energyExport": "0.00000000000000000000",
+      "energyImport": "1.21600000000000000000",
+      "averageImportPower": "4.86400000000000000000"
+    },
+    {
+      "endUtc": "2026-11-27 11:15:00.000000",
+      "meterId": 1,
+      "section": "intervalExample",
+      "originalEnd": "2026-11-27T12:15:00+01:00",
+      "energyExport": "0.00000000000000000000",
+      "energyImport": "1.02300000000000000000",
+      "averageImportPower": "4.09200000000000000000"
+    },
+    {
+      "endUtc": "2026-11-27 23:00:00.000000",
+      "meterId": 1,
+      "section": "intervalExample",
+      "originalEnd": "2026-11-28T00:00:00+01:00",
+      "energyExport": "0.00000000000000000000",
+      "energyImport": "1.31400000000000000000",
+      "averageImportPower": "5.25600000000000000000"
+    }
+  ]
+}
