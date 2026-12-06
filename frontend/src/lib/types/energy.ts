@@ -151,3 +151,23 @@ export interface QualitySeries extends AnalyticSeries {
 export interface QualityReport {
  meter:Meter;from:string;to:string;timezone:'Europe/Ljubljana';intervalMinutes:15;timestampMeaning:'intervalEnd';startUtc:string;endUtc:string;rangeLimit:100;series:QualitySeries[];
 }
+
+export interface NightValue {
+ expectedIntervals:number;receivedIntervals:number;usableIntervals:number;missingIntervals:number;
+ duplicateIntervals:number;invalidReadings:number;annotatedIntervals:number;coveredSeconds:number;
+ coveragePercent:string|null;energyKwh:string|null;averagePowerKw:string|null;
+}
+export interface NightResult {
+ date:string;fullStartUtc:string;fullEndUtc:string;startUtc:string;endUtc:string;calendarPartial:boolean;
+ expectedFullIntervals:number;import:NightValue;export:NightValue;lowerDecileImportPowerKw:string|null;
+}
+export interface NightBaseline {
+ method:'medianNightP10NearestRank';minimumNights:3;minimumIntervalsPerNight:12;
+ eligibleNights:number;annotatedIntervals:number;estimateKw:string|null;unavailableReason:null|'insufficientCompleteNights';
+}
+export interface NightReport {
+ meter:Meter;from:string;to:string;timezone:'Europe/Ljubljana';intervalMinutes:15;timestampMeaning:'intervalEnd';
+ valueBasis:'availableNightIntervals';divisionDecimalPlaces:12;startUtc:string;endUtc:string;startHour:number;endHour:number;
+ summary:{import:NightValue;export:NightValue;wholeNights:number;partialNights:number;nonexistentWindows:number;baseline:NightBaseline;};
+ nights:NightResult[];
+}

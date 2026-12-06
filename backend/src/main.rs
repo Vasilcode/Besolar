@@ -59,6 +59,7 @@ async fn main() -> std::io::Result<()> {
         )
         .route("/api/meters/{id}/analytics", get(analytics::analytics))
         .route("/api/meters/{id}/quality", get(analytics::quality))
+        .route("/api/meters/{id}/night", get(analytics::night))
         .route("/api/meters/{id}/profile", get(analytics::profile))
         .route("/api/meters/{id}/finance", post(analytics::finance))
         .route(

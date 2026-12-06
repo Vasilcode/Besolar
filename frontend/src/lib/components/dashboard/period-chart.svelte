@@ -44,8 +44,8 @@
       {/each}
      {/each}
     {/if}
-    <Axis placement="left" ticks={5} format={n=>new Intl.NumberFormat('sl-SI',{maximumFractionDigits:2}).format(n)} tickMarks={false} tickLabelProps={{stroke:'none',strokeWidth:0,fontSize:12}} />
-    <Axis placement="bottom" tickMultiline {ticks} format={x=>dateLabel(data[Number(x)].bucket.startUtc,result.resolution)+(result.resolution==='hour'?'\n'+utcOffset(Date.parse(data[Number(x)].bucket.startUtc)):'')} tickOcclusion tickMarks={false} tickLabelProps={{stroke:'none',strokeWidth:0,fontSize:12}} />
+    <Axis placement="left" ticks={5} format={n=>new Intl.NumberFormat('sl-SI',{maximumFractionDigits:2}).format(n)} tickMarks={false} tickLabelProps={{stroke:'none',strokeWidth:0,fontSize:14}} />
+    <Axis placement="bottom" tickMultiline {ticks} format={x=>dateLabel(data[Number(x)].bucket.startUtc,result.resolution)+(result.resolution==='hour'?'\n'+utcOffset(Date.parse(data[Number(x)].bucket.startUtc)):'')} tickOcclusion tickMarks={false} tickLabelProps={{stroke:'none',strokeWidth:0,fontSize:14}} />
    </Svg>
   {/snippet}
  </ChartCore>
@@ -53,6 +53,6 @@
 <style>
  .chart{min-width:0;width:100%;color:var(--muted-foreground)}
  .chart :global(.lc-axis text){fill:var(--muted-foreground);font-family:'Geist Variable',sans-serif;font-weight:400;font-variant-numeric:tabular-nums;stroke:none;stroke-width:0}
- .legend{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;font-size:13px;margin:18px 0 8px}
+ .legend{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;font-size:16px;margin:18px 0 8px}
  .legend span{display:flex;align-items:center;gap:8px}.legend i{width:12px;height:4px;background:var(--chart-line)}.legend small{color:var(--muted-foreground);margin-left:auto}
 </style>

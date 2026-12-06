@@ -25,6 +25,7 @@
  --secondary-foreground: var(--brand-forest);
  --muted: var(--brand-pale);
  --muted-foreground: var(--brand-sage);
+ --summary-background: #EDF2E5;
  --accent: var(--brand-lime);
  --accent-foreground: var(--brand-forest);
  --destructive: var(--brand-forest);
@@ -91,6 +92,7 @@
  --secondary-foreground: var(--foreground);
  --muted: #1C2E24;
  --muted-foreground: #B8C6AE;
+ --summary-background: #24382B;
  --accent: var(--brand-lime);
  --accent-foreground: var(--brand-forest);
  --destructive: var(--brand-pale);

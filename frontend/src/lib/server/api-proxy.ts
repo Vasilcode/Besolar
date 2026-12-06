@@ -9,7 +9,7 @@ export async function proxyApi(request: Request, path: string, options: {
 }): Promise<Response> {
 	const auth = path.startsWith('auth/');
 	const allowed = request.method === 'GET'
-		? ['health', 'meters'].includes(path) || /^meters\/[1-9]\d*\/(?:measurements|availability|analytics|comparison|profile|duration|seasons|quality)$/.test(path) || getAuth.has(path)
+		? ['health', 'meters'].includes(path) || /^meters\/[1-9]\d*\/(?:measurements|availability|analytics|comparison|profile|duration|seasons|quality|night)$/.test(path) || getAuth.has(path)
 		: request.method === 'POST' && (postAuth.has(path) || /^meters\/[1-9]\d*\/(?:finance|finance-report)$/.test(path));
 	if (!allowed) return Response.json({ error: 'Neznana API pot.' }, { status: 404 });
 	const url = new URL(request.url);

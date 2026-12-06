@@ -403,3 +403,50 @@ export async function getMeasurementQuality(meterId:number,from:string,to:string
  }
  return d as unknown as import('#lib/types/energy.js').QualityReport;
 }
+
+export async function getNightReport(meterId:number,from:string,to:string,startHour=22,endHour=6,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').NightReport>{
+ const hour=(n:number)=>Number.isInteger(n)&&n>=0&&n<=23;
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!hour(startHour)||!hour(endHour)||startHour===endHour)throw new ApiError('Izberi veljavno obdobje do 1096 dni in različni uri od 0 do 23.');
+ const d=await request(`/api/meters/${meterId}/night?${new URLSearchParams({from,to,startHour:String(startHour),endHour:String(endHour)})}`,fetcher,signal);
+ const bad=()=>new ApiError('Nočni pregled nima pričakovane oblike.');
+ const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+ const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
+ const localDate=(n:number)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(n);
+ const localTime=(n:number)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Ljubljana',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(n);
+ const shifted=(date:string,days:number)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
+ if(!isRecord(d)||!isRecord(d.meter)||d.meter.id!==meterId||typeof d.meter.name!=='string'||!d.meter.name.trim()||d.from!==from||d.to!==to||d.timezone!=='Europe/Ljubljana'||d.intervalMinutes!==15||d.timestampMeaning!=='intervalEnd'||d.valueBasis!=='availableNightIntervals'||d.divisionDecimalPlaces!==12||d.startHour!==startHour||d.endHour!==endHour||!isUtcTimestamp(d.startUtc)||!isUtcTimestamp(d.endUtc)||!isRecord(d.summary)||!Array.isArray(d.nights))throw bad();
+ const start=Date.parse(d.startUtc),end=Date.parse(d.endUtc),step=900000;
+ if(end<=start||localDate(start)!==from||localDate(end-1)!==to||localTime(start)!=='00:00:00'||localTime(end)!=='00:00:00')throw bad();
+ const counters=['expectedIntervals','receivedIntervals','usableIntervals','missingIntervals','duplicateIntervals','invalidReadings','annotatedIntervals','coveredSeconds'] as const;
+ function value(raw:unknown,expected:number):import('#lib/types/energy.js').NightValue{
+  if(!isRecord(raw))throw bad();
+  for(const key of counters)if(!count(raw[key]))throw bad();
+  const c=raw as unknown as import('#lib/types/energy.js').NightValue;
+  if(c.expectedIntervals!==expected||c.receivedIntervals>expected||c.usableIntervals>c.receivedIntervals||c.missingIntervals!==expected-c.receivedIntervals||c.duplicateIntervals>c.receivedIntervals-c.usableIntervals||c.annotatedIntervals>c.usableIntervals||c.coveredSeconds!==c.usableIntervals*900||c.receivedIntervals-c.usableIntervals-c.duplicateIntervals>c.invalidReadings)throw bad();
+  if(expected===0?c.coveragePercent!==null:!decimal(c.coveragePercent)||Number(c.coveragePercent)>100||(c.usableIntervals===0&&Number(c.coveragePercent)!==0)||(c.usableIntervals===expected&&Number(c.coveragePercent)!==100))throw bad();
+  if(c.usableIntervals===0?c.energyKwh!==null||c.averagePowerKw!==null:!decimal(c.energyKwh)||!decimal(c.averagePowerKw))throw bad();
+  return c;
+ }
+ const sums=()=>Object.fromEntries(counters.map(key=>[key,0])) as Record<typeof counters[number],number>;
+ const totals={import:sums(),export:sums()};let whole=0,partial=0,nonexistent=0,eligible=0,annotations=0,previousEnd=start;
+ const wraps=startHour>endHour,first=wraps&&endHour>0?shifted(from,-1):from;
+ if(d.nights.length!==(Date.parse(to)-Date.parse(first))/86400000+1)throw bad();
+ for(const [index,n] of d.nights.entries()){
+  if(!isRecord(n)||n.date!==shifted(first,index)||!isUtcTimestamp(n.fullStartUtc)||!isUtcTimestamp(n.fullEndUtc)||!isUtcTimestamp(n.startUtc)||!isUtcTimestamp(n.endUtc)||!count(n.expectedFullIntervals)||typeof n.calendarPartial!=='boolean')throw bad();
+  const fs=Date.parse(n.fullStartUtc),fe=Date.parse(n.fullEndUtc),a=Date.parse(n.startUtc),b=Date.parse(n.endUtc),expected=(b-a)/step;
+  if(fe<fs||fe-fs>25*3600000||a!==Math.max(start,fs)||b!==Math.min(end,fe)||a<previousEnd||b<a||!Number.isSafeInteger(expected)||n.expectedFullIntervals!==(fe-fs)/step||localDate(fs)!==n.date||localDate(fe)!==(wraps?shifted(String(n.date),1):n.date)||n.calendarPartial!==(a!==fs||b!==fe))throw bad();
+  previousEnd=b;
+  for(const direction of ['import','export'] as const){const v=value(n[direction],expected);for(const key of counters)totals[direction][key]+=v[key];}
+  const imported=n.import as import('#lib/types/energy.js').NightValue;
+  const canEstimate=!n.calendarPartial&&expected>=12&&imported.usableIntervals===expected&&imported.invalidReadings===0;
+  if(canEstimate){if(!decimal(n.lowerDecileImportPowerKw))throw bad();eligible++;annotations+=imported.annotatedIntervals;}
+  else if(n.lowerDecileImportPowerKw!==null)throw bad();
+  if(n.calendarPartial)partial++;else if(n.expectedFullIntervals>0)whole++;if(n.expectedFullIntervals===0)nonexistent++;
+ }
+ const s=d.summary;
+ for(const direction of ['import','export'] as const){const v=value(s[direction],totals[direction].expectedIntervals);for(const key of counters)if(v[key]!==totals[direction][key])throw bad();}
+ if(s.wholeNights!==whole||s.partialNights!==partial||s.nonexistentWindows!==nonexistent||!isRecord(s.baseline))throw bad();
+ const b=s.baseline;
+ if(b.method!=='medianNightP10NearestRank'||b.minimumNights!==3||b.minimumIntervalsPerNight!==12||b.eligibleNights!==eligible||b.annotatedIntervals!==annotations||(eligible>=3?b.unavailableReason!==null||!decimal(b.estimateKw):b.estimateKw!==null||b.unavailableReason!=='insufficientCompleteNights'))throw bad();
+ return d as unknown as import('#lib/types/energy.js').NightReport;
+}

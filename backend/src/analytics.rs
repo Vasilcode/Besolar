@@ -29,6 +29,103 @@ use sqlx::{
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
 const CODES: [&str; 3] = [IMPORT_ENERGY, EXPORT_ENERGY, IMPORT_POWER];
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NightQuery {
+    from: String,
+    to: String,
+    #[serde(default = "default_night_start")]
+    start_hour: u8,
+    #[serde(default = "default_night_end")]
+    end_hour: u8,
+}
+fn default_night_start() -> u8 {
+    22
+}
+fn default_night_end() -> u8 {
+    6
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NightResponse {
+    meter: Meter,
+    from: String,
+    to: String,
+    timezone: &'static str,
+    interval_minutes: u16,
+    timestamp_meaning: &'static str,
+    value_basis: &'static str,
+    division_decimal_places: u32,
+    start_utc: String,
+    end_utc: String,
+    start_hour: u8,
+    end_hour: u8,
+    summary: backend::night::NightSummary,
+    nights: Vec<backend::night::NightResult>,
+}
+
+pub async fn night(
+    State(pool): State<MySqlPool>,
+    Path(raw): Path<String>,
+    query: Result<Query<NightQuery>, QueryRejection>,
+) -> Result<Json<NightResponse>, ApiError> {
+    let id = parse_meter_id(&raw)?;
+    let Query(q) = query.map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "Podaj from, to in veljavni uri startHour ter endHour.",
+        )
+    })?;
+    let period = periods::date_range(&q.from, &q.to).map_err(period_error)?;
+    let mut accumulator = backend::night::NightAccumulator::new(&period, q.start_hour, q.end_hour)
+        .map_err(|_| {
+            error(
+                StatusCode::BAD_REQUEST,
+                "Izberi različni uri od 0 do 23 in veljavno obdobje.",
+            )
+        })?;
+    let meter = meter(&pool, id).await?;
+    let mut rows = sqlx::query_as::<_, Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?) ORDER BY cas_utc,id")
+        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(&pool);
+    while let Some(row) = rows.try_next().await.map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Nočnih meritev ni mogoče prebrati.",
+        )
+    })? {
+        if let Some(direction) = CODES[..2].iter().position(|code| *code == row.reading_type) {
+            accumulator
+                .observe(
+                    row.cas_utc.and_utc().timestamp(),
+                    direction,
+                    &row.vrednost,
+                    row.reading_qualities
+                        .as_ref()
+                        .is_some_and(|v| has_quality_flags(&v.0)),
+                )
+                .map_err(|_| calculation_error())?;
+        }
+    }
+    let result = accumulator.finish().map_err(|_| calculation_error())?;
+    Ok(Json(NightResponse {
+        meter,
+        from: q.from,
+        to: q.to,
+        timezone: "Europe/Ljubljana",
+        interval_minutes: 15,
+        timestamp_meaning: "intervalEnd",
+        value_basis: "availableNightIntervals",
+        division_decimal_places: 12,
+        start_utc: iso(period.start),
+        end_utc: iso(period.end),
+        start_hour: q.start_hour,
+        end_hour: q.end_hour,
+        summary: result.summary,
+        nights: result.nights,
+    }))
+}
 fn error(status: StatusCode, text: &'static str) -> ApiError {
     (status, Json(ErrorResponse { error: text }))
 }

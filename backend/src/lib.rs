@@ -12,3 +12,5 @@ pub mod finance;
 pub mod finance_report;
 
 pub mod quality;
+
+pub mod night;

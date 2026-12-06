@@ -57,3 +57,42 @@ export function metricLabel(value: string | null | undefined, places = 3): strin
 	const rounded = places ? `${digits.slice(0, -places)}.${digits.slice(-places).replace(/0+$/, '')}`.replace(/\.$/, '') : digits;
 	return decimalLabel((negative && scaled !== 0n ? '-' : '') + rounded);
 }
+
+export interface IntervalPoint {
+ time:number;end:number;value:number|null;row:DailyMeasurement|null;
+ reason:'usable'|'missing'|'duplicate'|'invalid';
+}
+
+export function dailyIntervals(measurements:DailyMeasurement[],startUtc:string,endUtc:string,intervalMinutes:number):IntervalPoint[] {
+ const start=Date.parse(startUtc),end=Date.parse(endUtc),step=intervalMinutes*60_000;
+ if(!Number.isFinite(start)||!Number.isFinite(end)||step<=0||end<=start||!Number.isInteger((end-start)/step)||(end-start)/step>1440)return [];
+ const byTime=new Map<number,DailyMeasurement[]>();
+ for(const row of measurements){const time=Date.parse(row.timestamp);if(time>start&&time<=end&&(time-start)%step===0){const rows=byTime.get(time)??[];rows.push(row);byTime.set(time,rows);}}
+ return Array.from({length:(end-start)/step},(_,i)=>{
+  const time=start+i*step,finish=time+step,rows=byTime.get(finish)??[],row=rows.length===1?rows[0]:null;
+  const invalid=row!==null&&(!Number.isFinite(Number(row.value))||(row.value.startsWith('-')&&!/^-0+(?:\.0+)?$/.test(row.value)));
+  const reason=rows.length===0?'missing':rows.length>1?'duplicate':invalid?'invalid':'usable';
+  return {time,end:finish,row,value:reason==='usable'?Number(row!.value):null,reason};
+ });
+}
+
+export function intervalClock(points:IntervalPoint[],endUtc:string) {
+ const end=Date.parse(endUtc),occurrences=new Map<string,number>();
+ for(const point of points){const label=localTime(point.time);occurrences.set(label,(occurrences.get(label)??0)+1);}
+ const ambiguous=(time:number)=>(occurrences.get(localTime(time))??0)>1;
+ const tickLabel=(time:number)=>time===end?'24:00':localTime(time)+(ambiguous(time)?`\n${utcOffset(time)}`:'');
+ const ticks=points.filter(p=>{
+  const label=localTime(p.time),[hour,minute]=label.split(':').map(Number);
+  return minute===0&&(hour%4===0||ambiguous(p.time));
+ }).map(p=>p.time);
+ if(points.length)ticks.push(end);
+ return {ticks,tickLabel,intervalLabel:(point:IntervalPoint)=>{
+  const offsets=ambiguous(point.time)||ambiguous(point.end)||utcOffset(point.time)!==utcOffset(point.end);
+  return `${localTime(point.time,offsets)} – ${point.end===end?'24:00':localTime(point.end,offsets)}`;
+ }};
+}
+
+export function dailyIntervalLabel(end:string,startUtc:string,endUtc:string,intervalMinutes:number):string {
+ const points=dailyIntervals([],startUtc,endUtc,intervalMinutes),point=points.find(p=>p.end===Date.parse(end));
+ return point?intervalClock(points,endUtc).intervalLabel(point):'Interval ni na voljo';
+}

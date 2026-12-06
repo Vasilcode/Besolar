@@ -1,6 +1,6 @@
 # Odsek 9.1 — uporabne razlage, stroški in simulacije
 
-Datum pregleda: 5. 12. 2026. Stanje: tretja različica, po uporabnikovi odločitvi o vključitvi samo funkcij, podprtih z obstoječimi podatki. Širši katalog 136 predlogov/integracij iz enajstih kategorij je ohranjen za prihodnje nadgradnje, ne kot obseg sedanje izvedbe. Dokument je načrt, ne opis že implementiranih funkcij. Stanje izvajanja: korak 9.1-A je izveden in preverjen, koraki 9.1-B–G sledijo ločeno. Shema in izvorne meritve v koraku A niso spremenjene. Obstoječi odsek 10 ostane za izbranim obsegom 9.1.
+Datum pregleda: 5. 12. 2026. Stanje: tretja različica, po uporabnikovi odločitvi o vključitvi samo funkcij, podprtih z obstoječimi podatki. Širši katalog 136 predlogov/integracij iz enajstih kategorij je ohranjen za prihodnje nadgradnje, ne kot obseg sedanje izvedbe. Dokument je načrt, ne opis že implementiranih funkcij. Stanje izvajanja: koraka 9.1-A in 9.1-B sta izvedena in preverjena, koraki 9.1-C–G sledijo ločeno. Shema in izvorne meritve niso spremenjene. Obstoječi odsek 10 ostane za izbranim obsegom 9.1.
 
 ## Usmeritev
 
@@ -21,7 +21,7 @@ Dokazila so v `measurement-contract.md`, `analytics-api.md` in `../../frontend/R
 
 ## Potrjeni obseg 9.1 — samo funkcije na obstoječih podatkih
 
-Uporabnik je 5. 12. 2026 določil: zdaj vključimo samo funkcije, ki jih podpirajo razpoložljivi podatki; ostalo ostane načrt prihodnjih nadgradenj. Ta odločitev nadomesti prejšnji predlog prve izdaje in ima prednost pred vsemi oznakami »Da«/»Pogojno« v širšem katalogu spodaj. Izvajanje se je začelo s korakom 9.1-A (pokritost in kakovost); ta je izveden in preverjen. Preostali koraki še niso označeni kot izvedeni.
+Uporabnik je 5. 12. 2026 določil: zdaj vključimo samo funkcije, ki jih podpirajo razpoložljivi podatki; ostalo ostane načrt prihodnjih nadgradenj. Ta odločitev nadomesti prejšnji predlog prve izdaje in ima prednost pred vsemi oznakami »Da«/»Pogojno« v širšem katalogu spodaj. Izvedena sta koraka 9.1-A (pokritost in kakovost) in 9.1-B (nočni odjem in ocena osnovne obremenitve). Preostali koraki še niso označeni kot izvedeni. Stanje dopolnjeno 6. 12. 2026.
 
 ### Podatkovna meja
 
@@ -48,6 +48,16 @@ Oznake A–G so dejanski vrstni red trenutne izvedbe 9.1. Stare oznake modulov 9
 | **9.1-G — računska in prikazna validacija** 🔴 | Kontrolni primeri za A–F, premika ure, manjkajoče/označene podatke, ničle, različna trajanja in nezadostno osnovo. | Obstoječa testna zgodovina in ločeni namerni testni primeri. | Podatkovne vrzeli niso ničle, primerjave imajo pošteno osnovo, API in prikazi se ujemajo; osnovni in Pro pogled ostaneta pregledna. |
 
 Že obstoječi grafi se nadgradijo, ne izdelujejo znova. Nastavitve metod (nočno okno, analitični prag, minimalna primerjalna osnova) so jasno označene nastavitve analize, ne domnevne uporabnikove pogodbe ali lastnosti naprav. Pragove potrdimo s kontrolnimi primeri; kadar ni dovolj podatkov, vrnemo razlog namesto ugibanja.
+
+### Izvedeno 9.1-B — nočni odjem
+
+Dnevni in obdobni pregled imata v Lite in Pro zložljiv razdelek **Nočni odjem in osnovna obremenitev**. Privzeto lokalno okno 22:00–06:00 je nastavljivo. API prebere samo izbrano koledarsko obdobje; noči na njegovih robovih izrecno odreže. Graf energije ali povprečne moči primerja največ 31 oken na stran, tabela pokaže trajanje in pokritost obeh smeri.
+
+Ocena je mediana nočnih P10 intervalnih moči odjema (najbližji rang). Vključi samo cele noči brez vrzeli, podvojitev ali neveljavnih zapisov, vsako z najmanj 12 intervali; potrebne so vsaj tri take noči. To sta izrecni nastavitvi metode, ne trditev o statistični zanesljivosti. Prave ničle in uporabne neklasificirane oznake ostanejo vključene. Premika ure ohranita dejansko trajanje. Povprečna moč celotnega izbora uporablja skupno energijo in skupni pokriti čas. Podrobna pogodba in preverjanje sta v `analytics-api.md`. Ocena ni celotna poraba objekta ali prepoznavanje naprav; denarnega prihranka brez ustreznih vhodov ne dodajamo.
+
+### Izvedena prenova uporabniškega pregleda pred 9.1-C
+
+Po potrditvi uporabnika 6. 12. 2026 je izvedena prenova v treh delih: začetni povzetek/navigacija po dnevih, intervalni graf z obstojnim izborom ter uskladitev razporeditve in berljivosti obstoječih analiz. Lite in Pro imata opisa »Osnovni pregled« in »Podrobne analize«. Prevzem/oddaja sta glavni količini, razlika in stanje podatkov sta razložena v besedilu. Zgodovinski podatki ostanejo jasno označeni. Barvna semantika, obstoječe funkcije in računska pravila ostanejo ohranjeni. Preverjanje in meje preizkusa dostopnosti so zapisani v `../../frontend/README.md`. Prenova ni izvedba novih zgodovinskih primerjav; naslednji analitični korak ostaja 9.1-C.
 
 ### Kaj ostane od obstoječih financ
 
