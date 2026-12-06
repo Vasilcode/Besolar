@@ -9,9 +9,10 @@ mod integrity;
 mod measurements;
 mod migrations;
 mod models;
+mod report_api;
 
 use axum::{
-    Router, middleware,
+    Extension, Router, middleware,
     routing::{get, post},
 };
 
@@ -59,6 +60,17 @@ async fn main() -> std::io::Result<()> {
         )
         .route("/api/meters/{id}/analytics", get(analytics::analytics))
         .route("/api/meters/{id}/quality", get(analytics::quality))
+        .route("/api/meters/{id}/patterns", get(analytics::patterns))
+        .route("/api/meters/{id}/insights", get(analytics::insights))
+        .route("/api/meters/{id}/report", get(report_api::report))
+        .route(
+            "/api/meters/{id}/report-export",
+            post(report_api::export_report),
+        )
+        .route(
+            "/api/meters/{id}/interval-export",
+            get(report_api::intervals),
+        )
         .route("/api/meters/{id}/night", get(analytics::night))
         .route("/api/meters/{id}/profile", get(analytics::profile))
         .route("/api/meters/{id}/finance", post(analytics::finance))
@@ -69,6 +81,7 @@ async fn main() -> std::io::Result<()> {
         .route("/api/meters/{id}/seasons", get(analytics::seasons))
         .route("/api/meters/{id}/duration", get(analytics::duration_curve))
         .route("/api/meters/{id}/comparison", get(analytics::comparison))
+        .layer(Extension(config.api_hmac_key.clone()))
         .with_state(pool)
         .nest("/api/auth", auth_router)
         .layer(middleware::from_fn_with_state(

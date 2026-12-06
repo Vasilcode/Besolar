@@ -228,3 +228,145 @@ Jesenska noč 22:00–06:00 ima 36 intervalov, spomladanska 28, običajna pa 32.
 Čisto jedro `backend::night` uporablja iste `SeriesCalculator` definicije uporabnosti. Indeksirana poizvedba pretočno vrača samo A+/A− v izbranem obdobju. Surove intervale hranimo samo za trenutno noč; zaključene noči postanejo majhni povzetki. Rezultat raste s številom noči, ne vrača izvornih odčitkov. Posrednik ohrani preverjanje HMAC in `no-store`; migracij ali sprememb meritev ni.
 
 Preverjanje 6. 12. 2026: 79 Rust testov uspešnih, dva obstoječa izolirana testa baze preskočena, Clippy brez opozoril. Sedem novih testov pokriva robove, DST in neobstoječo uro, ničle, natančnost preko `f64`, P10/mediano, uteženo povprečje, vrzeli, podvojitve, neveljavne zapise in nezadostno osnovo. Frontend ima 57 uspešnih testov, Svelte brez napak/opozoril in uspešno produkcijsko gradnjo. Neodvisni decimalni pregled primerja okna in oceno z izvornimi odčitki obeh mest, oba premika ure, prvi dan zgodovine, prazno prihodnost in konec okna ob polnoči. Preverjeni so neveljavni parametri in celotni dovoljeni razpon. Lokalno je 744-dnevna zgodovina vrnila 745 oken v približno 1,6 s; to ni produkcijski benchmark ali meritev RAM-a. Brskalniški pregled potrdi Lite/Pro, nalaganje na zahtevo, nastavitev ur, vrste grafov, odrezana/prazna okna, datum, strani/tabele, ponovni poskus po napaki, temni način in širini 320/390 px.
+
+## Odsek 9.1-C: primerjava z lastno zgodovino
+
+`GET /api/meters/{id}/patterns?from=2026-11-21&to=2026-11-27`
+
+Vključena lokalna datuma pokrivata največ 31 dni. Neveljavni, podvojeni ali neznani parametri vrnejo 400; neobstoječe merilno mesto 404. UTC meje `(start, end]`, 15-minutni končni časi, `Europe/Ljubljana`, GET/HMAC posrednik in `no-store` ostanejo enaki. Poleg izbranih dni preberemo 56 predhodnih koledarskih dni; njihove meje morajo biti veljavne. Zgodovina se konča dan pred `from`. Celotno izbrano obdobje uporablja isto osnovo in ni vključeno v lastno osnovo. Pri listanju 31-dnevnih delov vmesnik pokaže vsakokratno obdobje in pripadajočo zgodovino.
+
+Odgovor vsebuje `meter`, `from`, `to`, `timezone`, `intervalMinutes`, `timestampMeaning`, `startUtc`, `endUtc`, `referenceFrom`, `referenceTo`, `referenceStartUtc`, `referenceEndUtc` ter:
+
+| Polje | Pomen |
+| --- | --- |
+| `method`, `valueBasis`, `divisionDecimalPlaces` | `sameWeekdayHourMedianIqrV1`, `completeLocalHours`, 12. |
+| `lookbackDays`, `minimumReferenceDays` | 56 koledarskih dni in najmanj 4 popolni zgodovinski dnevi za posamezno lokalno uro/dan tedna/smer. Največ 8 vzorcev. |
+| `fenceMultiplier`, `minimumAbsoluteDeviationKw`, `minimumRelativeDeviationPercent` | Decimalni nizi `1.5`, `0.25`, `25`. |
+| `persistentMinimumDays`, `persistentMinimumHoursPerDay` | 3 zaporedni dnevi in vsaj 3 odstopajoče ure na vsak dan. |
+| `referenceProfiles` | Sedem profilov `weekday` 1–7 (ponedeljek–nedelja), vsak s 24 `hours`, ločeno `import`/`export`. |
+| `days` | Vsak izbrani datum, `weekday`, dnevni `import`/`export` in vseh 24 lokalnih `hours`. |
+| `summary` | Števci primerljivih, višjih/nižjih, nepopolnih, zgodovinsko nepodprtih in neobstoječih ur za vsako smer; `importRuns`/`exportRuns`. |
+| `groups` | `weekday` in `weekend`, število izbranih dni ter ločeni popolni/primerljivi dnevi in povprečna dnevna energija obeh osnov. |
+
+### Primerjalna osnova in pragovi
+
+Za isto lokalno uro istega dneva tedna uporabimo le popolne ure brez neveljavnih zapisov. Povprečna moč je energija × 4 / število uporabnih 15-minutnih intervalov. Po urejanju moči je mediana srednja vrednost oziroma povprečje srednjih dveh. Kvartila sta po najbližjem rangu na mestih `ceil(n/4)` in `ceil(3n/4)` (mesta štejejo od 1). Razpon metode je od `max(0, Q1 − 1,5 × IQR)` do `Q3 + 1,5 × IQR`, kjer je `IQR = Q3 − Q1`.
+
+Ura je `above` ali `below` samo ob vrednosti strogo zunaj pripadajoče meje in absolutni razliki od mediane vsaj `max(0,25 kW, 25 % mediane)`. Sicer je popolna primerljiva ura `withinRange`. To je razložljivo pravilo analize, ne verjetnost napake, interval zaupanja ali potrjena napoved. Pri manj kot štirih popolnih vzorcih statistike niso izračunane.
+
+Posamezna referenca vsebuje `sampleDays`, natančne `dates`, `annotatedIntervals`, `medianPowerKw`, `lowerQuartileKw`, `upperQuartileKw`, `lowerFenceKw`, `upperFenceKw` in `minimumDeviationKw`. Decimalna polja so nizi ali `null`. Datumi reference ostanejo kronološki in ne vsebujejo izbranega obdobja.
+
+### Pokritost, dnevi in premika ure
+
+Vsaka smer v urni/dnevni vrstici vsebuje `expectedIntervals`, `usableIntervals`, `annotatedIntervals`, `invalidReadings`, `energyKwh`, `averagePowerKw`, `referenceSampleDays`, `referenceEnergyKwh`, `referencePowerKw`, `differenceKwh`, `differencePowerKw`, `percentChange`, `percentUnavailableReason` in `status`.
+
+Prave ničle ter uporabne neklasificirane oznake ostanejo vključene. Manjkajoče meritve niso ničle. Podvojitve in neveljavni zapisi preprečijo popolno primerjavo tudi, če so poleg njih prejeti vsi pričakovani uporabni intervali. Pri `incompleteCurrent` lahko ostaneta na voljo delni energijski seštevek in povprečje pokritega časa, razlike pa so `null`. `insufficientHistory` pomeni nezadostno osnovo. Pri popolnem dnevu s popolno osnovo je dnevni status `compared`. Pri ničelni osnovi je `percentChange: null` in razlog `zeroBaseline`, tudi če je trenutna vrednost prav tako nič. Manjkajoča primerjava nima izmišljenega odstotka.
+
+Dan ima 92, 96 ali 100 pričakovanih intervalov. Spomladanska preskočena ura ima `nonexistentHour` in nič pričakovanih intervalov. Jesenski ponovitvi iste lokalne ure združimo: 8 intervalov in dve fizični uri, vendar en zgodovinski vzorec za datum. Primerjamo povprečno moč, ne dveh ur energije z eno uro. Dnevna referenčna energija je vsota urnih median, pomnoženih z dejanskim trajanjem ustrezne ure izbranega dne. Dnevno `referenceSampleDays` je najmanjše število vzorcev med obstoječimi urami. Deljenje uporablja HalfEven na 12 decimalnih mest; API ne uporablja `f64` za izračune.
+
+`summary.import/export` vsebuje `comparableHours`, `aboveHours`, `belowHours`, `incompleteHours`, `insufficientHistoryHours`, `nonexistentHours`. Šteje lokalne urne vrstice, zato ponovljena ura šteje enkrat. Ponavljajoč niz vsebuje `from`, `to`, `days`, `direction`, `affectedHours`. Zahteva vsaj tri zaporedne popolne primerljive dni, vsak z najmanj tremi odstopajočimi urami iste smeri in brez odstopajoče ure nasprotne smeri. Nepopoln ali nepodprt dan niz prekine. Niz ni dokaz spremembe navad ali vzroka.
+
+Skupini ponedeljek–petek/sobota–nedelja vsebujeta `selectedDays`; vsaka smer ima `completeDays`, `comparableDays`, `averageMeasuredKwhPerDay`, `averageReferenceKwhPerDay`. Obe povprečji uporabljata natanko iste popolne primerljive dneve. Praznikov brez potrjenega koledarja ne določamo posebej.
+
+### Izvedba, prikaz in preverjanje
+
+`backend::patterns::PatternAccumulator` je ločen od SQL/HTTP in ponovno uporabi `SeriesCalculator`. Adapter z eno indeksirano pretočno poizvedbo prebere samo A+/A−. Surove odčitke obdeluje po eni UTC uri; v pomnilniku ostanejo urni povzetki omejenih največ 87 dni in izhodni največ 31-dnevni pregled. API ne vrača izvornih odčitkov. P+ ni potreben. Migracij, zapisov v bazo, novih cen ali sprememb avtentikacije ni.
+
+Toplotni zemljevid uporablja isti odgovor na zahtevo in ohrani energijske barve; odstopanje doda z besedilom in ↑/↓. Jesenski ponovljeni celici uporabljata isto primerjavo združene lokalne ure, kar je v podrobnostih izrecno navedeno. Primerjava iste sezone med leti ponovno uporabi `/seasons` in `/comparison`: pomlad marec–maj, poletje junij–avgust, jesen september–november, zima leta Y december Y−1–februar Y. Obe polni koledarski sezoni sta izrecno izbrani; nepopolni smeri nimata celotne razlike. Ob različni dolžini se pokažeta trajanje in povprečje kWh/dan iz Rust izračuna.
+
+Preverjanje 6. 12. 2026: 86 Rust testov uspešnih (dva obstoječa izolirana testa baze preskočena), Clippy brez opozoril, 66 frontend testov uspešnih, Svelte brez napak/opozoril in uspešna produkcijska gradnja. Sedem novih testov jedra preveri mediano/kvartile, absolutni in relativni prag, ničle, natančnost prek `f64`, ločeno osnovo, ponavljajoče nize, skupine, nepopolne/označene/neveljavne podatke, pomanjkanje zgodovine in oba premika ure. Neodvisni decimalni pregled obstoječih urnih povzetkov potrdi rezultate za obe merilni mesti, oba premika ure, najzgodnejši dan in prazno prihodnost; preverjene so zavrnitve vhodov. Lokalni 31-dnevni pregled je vrnil približno 720 kB v 0,3 s; to ni produkcijski benchmark ali meritev RAM-a. Brskalniški pregled potrdi nalaganje na zahtevo, Lite/Pro, smeri, datume, strani, tabele, referenčne datume, napako/ponovni poskus, oznake heatmapa, sezonsko primerjavo in prestopno zimo, obe temi in širini 320/390 px. Zgodovinskih odstopanj ne pretvarjamo v domnevne naprave, napovedi ali denarne prihranke.
+
+## Odsek 9.1-D: največje obremenitve in zaporedja nad pragom
+
+Nadgrajen je obstoječi `GET /api/meters/{id}/duration?from=2026-11-01&to=2026-11-27&thresholdKw=5`. Obstoječa polja krivulje in strogega praga ostanejo; ni dodatne poizvedbe ali nove poti. Vhodna pravila ostajajo: vključena lokalna datuma, največ 1096 dni; nenegativen prag z največ 22 celoštevilskimi in 20 decimalnimi mesti, brez eksponenta. Privzeti prag 5 kW je samo nastavitev analize. Neveljavni, neznani in podvojeni parametri vrnejo 400. Odgovor doda `timestampMeaning: intervalEnd`.
+
+Moč je za vsak uporabni interval `energyKwh × 4`; D ne uporabi izvornega P+ ali trenutnih meritev kot nadomestila. `valueBasis: usableIntervals`, pokritost, obravnava oznak in UTC meje `(start, end]` so nespremenjeni. Dodatna polja posamezne smeri so:
+
+| Polje | Pomen |
+| --- | --- |
+| `peaks.limit`, `peaks.truncated` | 20 in podatek, ali je uporabnih intervalov več od omejitve. |
+| `peaks.maximumOccurrences` | Število vseh uporabnih intervalov z največjo močjo; 0 pri prazni seriji. |
+| `peaks.items` | Največ 20 intervalov z `startUtc`, `endUtc`, `energyKwh`, `powerKw`, `annotated`. Urejeni po moči padajoče, pri izenačenju po UTC koncu naraščajoče. |
+| `threshold.energyKwh` | Vsota celotne energije intervalov strogo nad pragom; ni energija nad mejo. Pri uporabnih podatkih brez intervalov nad pragom je `0`, brez uporabnih podatkov `null`. |
+| `threshold.runs.limit`, `total`, `truncated` | Omejitev 50, število vseh zaporedij ter oznaka omejenega seznama. |
+| `threshold.runs.items` | Prvih največ 50 opaženih zaporedij po času. |
+| `threshold.runs.longest` | Najdaljše zaporedje celotnega izbora, tudi če ni med prvimi 50; brez zaporedij `null`. Pri enakem trajanju odloča večja največja moč, nato zgodnejši čas. |
+
+Posamezno zaporedje vsebuje `startUtc`, `endUtc`, `intervals`, `hours`, `energyKwh`, `maximumPowerKw`, `peakIntervalEndUtc`, `annotatedIntervals`. Začetek je začetek prvega intervala, konec pa konec zadnjega: pokrito fizično trajanje `[startUtc,endUtc)`. `hours = intervals / 4`; `peakIntervalEndUtc` je končna časovna značka prvega intervala z največjo močjo tega zaporedja. Vse decimalne količine so natančni nizi; odstotki obstoječega praga ostanejo HalfEven na 12 mest.
+
+Zaporedje sestavljajo neposredno sosednji uporabni intervali z močjo strogo večjo od praga. Enakost, nižja moč, manjkajoč interval, podvojitev ali neveljavna intervalna vrednost zaporedje prekine. Uporabna neklasificirana oznaka ga sama ne prekine. Dodaten neveljaven zapis zunaj časovne mreže nima izmišljenega intervala; ostane v števcu neveljavnih zapisov, obstoječi uporabni intervali pa ostanejo uporabni. Zaporedja se povežejo prek notranjih urnih delov in polnoči, če so intervali dejansko sosednji. Vrzeli ne zapolnimo in ne ugibamo dejanskega trajanja dogodka zunaj izbora.
+
+Največji intervali se izbirajo tudi med uporabnimi ničlami. Če je vsa energija ničelna, je maksimum `0`, pojavitev je toliko kot uporabnih intervalov, nad nenegativnim pragom pa ni zaporedij. Pri praznih podatkih so seznam vrhov in zaporedij prazni, maksimum in trajanje/energija praga pa niso izmišljene ničle. Delna pokritost omejuje vse ugotovitve na prejete uporabne podatke. Jesenski ponovljeni intervali ostanejo ločeni UTC intervali; spomladi ni izmišljenih štirih intervalov. Dan lahko traja 23/24/25 ur. Lokalni prikaz v tabelah vključuje odmike UTC.
+
+`DurationAccumulator` še naprej uporablja `SeriesRollup`/`SeriesCalculator` in eno pretočno indeksirano SQL poizvedbo po urnih delih. Poleg obstoječega števca različnih moči hrani največ 20 vrhov, prvih 50 zaporedij, trenutno in najdaljše zaporedje; ne hrani vseh izvornih odčitkov. Omejevanje seznamov in vzorčenje krivulje ne spremenita skupnih pragovnih seštevkov, števila zaporedij, pravega najdaljšega zaporedja ali pojavitev maksimuma. Ni migracij, zapisovanja ali sprememb HMAC/avtorizacije.
+
+Preverjanje 6. 12. 2026: 92 Rust testov in 71 frontend testov uspešnih, dva obstoječa izolirana testa baze preskočena; Clippy in Svelte brez opozoril, produkcijska gradnja uspešna. Novi kontrolni primeri preverijo visoko decimalno natančnost, izenačenja, omejitvi 20/50, najdaljše zaporedje zunaj omejenega seznama, prehode med urnimi deli, strogo enakost, ničle/praznino, vrzeli/podvojitve/neveljavne podatke in DST. Neodvisni decimalni pregled izvornih SQL odčitkov preveri obe mesti, oba premika ure, najzgodnejši dan brez P+, prazno prihodnost, 20-mestni prag ter celotno 744-dnevno zgodovino. Preverjene so zavrnitve vhodov. Največji 1096-dnevni pregled je lokalno vrnil približno 73 kB v 2 s; to ni produkcijski benchmark ali meritev RAM-a. Brskalniški pregled potrdi Lite/Pro, nalaganje na zahtevo, potrjevanje osnutka praga, obe smeri, razširljive sezname, omejena zaporedja, DST odmike, praznino, napako/ponovni poskus, obe temi ter širini 320/390 px. To ostaja zgodovinska analiza obremenitve, brez sklepanja o napravah, pogodbenih prekoračitvah, omrežnini ali prihranku.
+
+## Odsek 9.1-E: preverljive ugotovitve
+
+`GET /api/meters/{id}/insights?from=2026-11-21&to=2026-11-27&thresholdKw=5&startHour=22&endHour=6`
+
+Največ 31 vključenih lokalnih dni in 56 predhodnih koledarskih dni za referenco; prikaz daljšega obdobja lista označene dele. Privzete analitične nastavitve so prag 5 kW in nočno okno 22:00–06:00. Nenegativen prag ima enako pogodbo kot `/duration`: največ 22 celoštevilskih in 20 decimalnih mest, brez eksponenta. Uporablja isti `parse_threshold` kot obstoječi API. Uri sta celi 0–23 in različni. Neveljavni, neznani in podvojeni parametri vrnejo 400; neobstoječe mesto 404. UTC meje `(start,end]`, 15-minutni končni časi, `Europe/Ljubljana`, GET/HMAC in `no-store` ostanejo enaki.
+
+Odgovor vsebuje `meter`, `from`, `to`, `timezone`, `intervalMinutes`, `timestampMeaning: intervalEnd`, `startUtc`, `endUtc`, `referenceFrom`, `referenceTo`, `method: evidenceRulesV1`, `startHour`, `endHour`, normalizirani decimalni `thresholdKw`, dve `series` in `findings`. Referenca je vedno 56 dni pred začetkom prikazanega izbora do predhodnega dne; izbrano obdobje ni del svoje osnove. `series` sta urejeni `import`, `export` in vsebujeta isti `analysis` iz obstoječega jedra, vključno s pokritostjo in decimalnimi količinami. Izvorna P+ ni potrebna.
+
+Vsaka ugotovitev vsebuje:
+
+| Polje | Pomen |
+| --- | --- |
+| `id` | Stabilen ključ `kind:direction` znotraj konkretnega izračuna; ni trajno shranjen dogodek. |
+| `kind` | Ena od spodnjih podprtih vrst, brez poljubnega generiranega besedila. |
+| `priority` | `data`, `review` ali `information`; odgovor je stabilno urejen po tem vrstnem redu. To ni ocena nevarnosti ali prihranka. |
+| `direction` | `import` ali `export`; nočna ocena je samo za odjem. |
+| `source` | `quality`, `night`, `patterns` ali `load`. |
+| `evidence` | Urejeni dokazi `{key,value}`; količine in števci so natančni nenegativni decimalni nizi. Enote in uporabniška poimenovanja določa pogodba ključa. |
+| `focus` | `null` ali `{startUtc,endUtc}` za dokazani interval, najdaljše opaženo zaporedje nad pragom ali izbrani ponavljajoči se niz dni. Fizično trajanje je `[startUtc,endUtc)`. |
+
+Pogodba pravil:
+
+| Vrsta | Sprožilec in podlaga |
+| --- | --- |
+| `noData` | Ni uporabnih intervalov smeri. Dokazi: `missingIntervals`, `duplicateIntervals`, `invalidReadings`. Za to smer ne dodamo drugih ugotovitev ali izmišljenih ničel. |
+| `incompleteData` | Uporabni intervali obstajajo, pokritost pa je `partial`; enaki trije kakovostni števci. |
+| `qualityAnnotations` | Vsaj en uporaben interval ima neklasificirano oznako. Dokaz `annotatedIntervals`; ni samodejna napaka. |
+| `persistentAbove` / `persistentBelow` | Obstaja niz po obstoječem pravilu C. Izberemo najdaljši niz dni, pri izenačenju najzgodnejši; ne trdimo, da drugega niza ni. Dokazi zgodovinske primerjave ter `runDays`, `affectedHours`; `focus` zajame njegove cele lokalne dni. |
+| `historicalDeviation` | Brez zgornjega niza, vendar vsaj ena primerljiva lokalna ura nad ali pod razponom C. |
+| `historicalWithinRange` | Vsaj ena primerljiva ura in nobeno označeno odstopanje. To ni ocena vseh ur, učinkovitosti ali zdravja naprav. |
+| `historyUnavailable` | Nobene primerljive lokalne ure. Nezadostna zgodovina in nepopolne trenutne ure ostanejo različna razloga. |
+| `thresholdDuration` | Vsaj en uporaben interval strogo nad pragom D. Dokazi: `thresholdKw`, `aboveIntervals`, `aboveDurationHours`, `abovePercent`, `aboveEnergyKwh`, `runCount`, `longestHours`; `focus` je pravo najdaljše zaporedje D. |
+| `measuredMaximum` / `zeroMeasurements` | Brez intervalov strogo nad pragom D. Prvi uporabni maksimum je pozitiven oziroma ničeln. Dokazi: `maximumPowerKw`, `maximumOccurrences`, `thresholdKw`; `focus` je najzgodnejši največji interval. |
+| `nightBaseline` / `nightBaselineUnavailable` | Odjem ima uporabne meritve; B ima oceno oziroma nezadostno osnovo. Dokazi `eligibleNights`, `minimumNights`; razpoložljiva ocena doda `baselineKw`, tudi kadar je natančno nič. |
+
+Vse štiri zgodovinske skupine in obe vrsti ponavljajočih nizov uporabljajo dokaze `comparableHours`, `aboveHours`, `belowHours`, `insufficientHistoryHours`, `incompleteHours`. To so števci lokalnih ur C, ne fizično trajanje v urah D. Jesenska ponovljena lokalna ura šteje enkrat v C in z dejanskim številom intervalov v D. Pravila mediane, kvartilov, pragov, nizov, nočnih P10 in uporabnosti so neposredno podedovana od A–D. E ne izvede novih statističnih ali finančnih formul. Pokritost `series.analysis.coverage` velja za celotni izbrani del, ne za število primerljivih ur ali primernih celih noči.
+
+`backend::insights::InsightsAccumulator` upravlja en pretočni niz časovno urejenih A+/A− odčitkov. Surove zapise trenutne UTC ure posreduje istim `SeriesCalculator` pravilom, trenutni del pa istočasno `QualityRollup`, `DurationAccumulator` in `NightAccumulator`; celotna omejena zgodovina gre v `PatternAccumulator`. Ugotovitve se sestavijo iz njihovih zaključenih rezultatov, ne iz ločenih SQL agregatov ali podatkov v brskalniku. Ena indeksirana poizvedba prebere največ 87 koledarskih dni. Uporabnik prejme največ devet ugotovitev in dva kratka analitična povzetka; referenčni profili, izvorne meritve in vse nočne vrstice niso del odgovora. Ni migracij, zapisovanja, pošiljanja obvestil ali sprememb avtorizacije.
+
+Vmesnik pokaže tri ugotovitve, ostale in dokaze po želji. Podrobnost odpre izvorno analizo na istem prikazanem delu, z isto smerjo, pragom in nočnim oknom. To je novo branje izvornega API-ja, ne trajen zgodovinski posnetek; ob sočasni spremembi meritev se lahko podrobnost razlikuje. Spremembe nastavitev v podrobnosti ne prepišejo ugotovitve brez nove potrditve njenega obrazca. Iz odstopanja ne sklepamo na napravo, vzrok ali finančni učinek; zgodovinski vzorec ne postane opozorilo v živo.
+
+Preverjanje 6. 12. 2026: 98 Rust testov in 76 frontend testov uspešnih, dva obstoječa izolirana testa baze preskočena, Clippy in Svelte brez opozoril, produkcijska gradnja uspešna. Šest novih testov jedra preveri razvrščanje, sledljivost, prazne/ničelne/nepopolne/označene podatke, pomanjkanje zgodovine/noči, oba premika ure, visoko decimalno natančnost in zavrnitve vhodov. Frontend preveri podprte vrste, obvezne dokaze, meje datuma/reference, pokritost, trajanje, stalne ID-je, manjkajoče vire ter zavrne izmišljene dneve vzorca. Neodvisni pregled primerja dokaze E s samostojnimi API-ji A–D za obe mesti, oba premika ure, začetek zgodovine, prazno prihodnost, različna nočna okna in 20-mestni prag. Lokalni največji 31-dnevni pregled je vrnil približno 4,5 kB v 0,3 s; to ni produkcijski benchmark ali meritev RAM-a. Brskalniški pregled potrdi Lite/Pro, tri/vse ugotovitve, dokaze, potrjevanje nastavitev, pravilno smer/obdobje/nastavitve v izvornih analizah, Escape in vračanje fokusa, listanje, prazne podatke, napako/ponovni poskus, enolične ID-je, obe temi ter širini 320/390 px. Ponovno sta preverjena obstoječa zgodovinski in obremenitveni pregled.
+
+
+## Odsek 9.1-F: poročila in datoteke
+
+`GET /api/meters/{id}/report?from=YYYY-MM-DD&to=YYYY-MM-DD&grouping=month|year` vrne `{report, signature}`. `to` je vključen lokalni dan, največ 1096 dni; privzeto `month`. Jedro `backend::reports::ReportAccumulator` uporabi obstoječa pravila `SeriesCalculator`/`SeriesRollup`/`BalanceRollup` v enem urejenem SQL branju A+/A−. Izračuni so decimalni; v pomnilniku ostane tekoči urni del in največ 37 mesečnih oziroma štiri letne skupine. UTC okno je `(startUtc,endUtc]`, koledar Europe/Ljubljana in časovna značka konec 15-minutnega intervala.
+
+`report` vsebuje `meter`, `from`, `to`, `grouping`, `timezone`, `intervalMinutes`, `timestampMeaning`, `startUtc`, `endUtc`, `generatedAtUtc`, `expiresAtUtc`, `method: energyReportV1`, `summary` in `rows`. Vsaka vrstica ima `label` (YYYY-MM oziroma YYYY), dejanske lokalne datume/UTC meje, `calendarPartial` in `summary`. Povzetek vsebuje `import`, `export`, `matchedIntervals`, `netImportKwh`. Smer vsebuje nullable decimalne nize `energyKwh`, `averagePowerKw`, `maximumPowerKw`, nullable `peakIntervalEndUtc`, števce `expectedIntervals`, `receivedIntervals`, `usableIntervals`, `missingIntervals`, `duplicateIntervals`, `invalidReadings`, `annotatedIntervals`, decimalni `coveragePercent` in `complete`. Povprečna moč uporablja dejansko uporabno trajanje; maksimum je 15-minutno povprečje. Razlika celotnega izbora je nullable in dovoljena samo ob popolnem paru brez neveljavnih zapisov obeh smeri. Oznake ostanejo vključene brez domneve napake. Ni uporabnih meritev pomeni null, ne izmišljene ničle.
+
+`signature` je HMAC-SHA256 nad kanonično serde serializacijo tipiziranega `report`, z ločeno domeno `elektrarna-report-v1\n`. Veljavnost je 30 minut. `POST /api/meters/{id}/report-export` sprejme JSON `{snapshot: {report, signature}, format: csv|xlsx|pdf}`. Preveri podpis, ID poti in veljavnost; ob nepravilnem podpisu ali tujem ID-ju vrne 403, ob poteku 410. Izvoz ne bere baze in ne zaupa preračunanim vrednostim odjemalca. Datoteke imajo ustrezen MIME, `Content-Disposition: attachment`, nadzorovano ime in `Cache-Control: no-store`; SvelteKit proxy preveri obstoječi HMAC odgovora tudi nad binarnimi bajti. To je celovitost posnetka, ne nova avtorizacija lastništva.
+
+CSV povzetka je UTF-8 z BOM, podpičji, CRLF in ubežanimi polji. Vrstica `vrsta_vrstice=summary` predstavlja celotni izbor, vrstice `period` posamezne skupine; ne seštevajo se skupaj. Decimalke ostanejo natančni nizi. Besedila z začetkom formule imajo zaščitno apostrofo. XLSX uporablja `rust_xlsxwriter` z listi Poročilo, Pokritost, O podatkih. Vrednosti so številčne le do 15 pomembnih mest in ob natančnem decimalnem povratnem zapisu; ostale so besedilo. Datumi pred 1900 so ISO besedilo, drugi tipizirani Excelovi datumi. Ni dodatnega računanja ali poslovnih formul v Excelu. PDF uporablja lastno HTML/SVG predlogo in Ironpress CLI s slovenskimi znaki, tabelami/prelomi ter številkami strani; spletna temna tema ne spremeni tiska. Izpis PDF zaokroži na največ tri decimalna mesta. `IRONPRESS_BIN` je neobvezna pot do CLI. Zasebna začasna mapa se ob zaključku/napaki odstrani, proces ima 12-sekundni timeout in `kill_on_drop`. Dva sočasna izvoza (skupaj s CSV meritev) in največ 16 MiB datoteke; zasedenost vrne 429.
+
+`GET /api/meters/{id}/interval-export?from=YYYY-MM-DD&to=YYYY-MM-DD&series=energy|import|export|power|all` je ločeno novo branje izvornih zapisov za največ 31 lokalnih dni. Ni del podpisanega posnetka povzetka in se lahko ob sočasnem uvozu razlikuje. Največ 25.000 izbranih zapisov, sicer 413 z navodilom za krajši izbor; podatki se ne odrežejo tiho. Vrstice vsebujejo `zapis_id`, ID/naziv mesta, začetni/končni UTC in lokalni čas z odmikom, vrsto/naziv/količino/enoto, izvorno decimalno vrednost, JSON oznake in njihovo prisotnost, pričakovano mrežo, število ponovitev intervala in uporabnost. Izvoz ohrani podvojene/neveljavne zapise z oznako; vrstice manjkajočih meritev niso izmišljene. Izven mreže začetka 15-minutnega intervala ne ugiba. Manjkajoč podatek in dejanska ničla ostaneta različna. Lite/Pro omejitev izbire v UI ni nova varnostna pravica.
+
+Preverjanje 6. 12. 2026: 108 Rust testov in 83 frontend testov uspešnih, dva obstoječa izolirana testa baze preskočena; Clippy/Svelte brez opozoril, produkcijska gradnja uspešna. Neodvisno so primerjani povzetki/skupine s samostojnim analitičnim API-jem za obe mesti, celo zgodovino, oba premika ure in prazno obdobje. Izvorni CSV se ujema z API-jem meritev po ID-jih, vrednostih, enotah, časih in oznakah. XLSX je preverjen po vsebini/vrstah in vizualno, PDF s Popplerjem po šumnikih, grafih in prelomih. Preverjena sta visoka decimalna natančnost in literalna obravnava imen, ki spominjajo na formule. Brskalniško preverjanje pokriva Lite/Pro, mesece/leta, primerjavo, vse prenose, prazna obdobja, omejitve, napako/potek/ponovni poskus/preklic, obe temi in mobilni prikaz. Baza, migracije in izvorni podatki niso spremenjeni.
+
+
+## Odsek 9.1-G: skupna validacija in uskladitev veljavnosti
+
+Celotna matrika, ukazi in rezultati so v [analytics-validation.md](analytics-validation.md). Skupni testi `backend/tests/analytics_consistency.rs` povežejo A/B/C/D/E/F na istih namernih vhodih. `frontend/tests/live-analytics.mts` z ukazom `npm --prefix frontend run test:live` neodvisno preveri dejanske API-je in izvorni CSV prek obstoječega posrednika, brez neposrednih poverilnic baze. Številski kontrolni izračun uporablja BigInt z 20 decimalnimi mesti; za deljenja/denar upošteva dokumentirano HalfEven zaokroževanje. Testne cene niso cenik aplikacije.
+
+Za vse prej opisane odgovore velja natančnejše pravilo: `EnergyBalance.complete` je true samo, ko so uporabni vsi pričakovani pari **in obe smeri nimata neveljavnih zapisov**. `matchedIntervals` še vedno šteje samo dejanske skupne uporabne intervale; `available` in `unannotated` ohranita njihov delni rezultat. 100 % ujemajočih intervalov ob dodatnem neveljavnem odčitku zunaj mreže zato ne potrdi celotne razlike. Neposredni izračun in `BalanceRollup` uporabljata isto pravilo. Frontend preveri še stanje izvornih analiz. Poročila, sezonsko dnevno povprečje neto in primerjava zato ne dobijo nasprotujoče oznake popolnosti.
+
+Dnevni izvorni API ohrani podvojene in neveljavne prejete zapise. Odjemalec dovoli enak čas pri različnih ID-jih in zapise znotraj dneva, ki niso na pričakovani mreži; podvojeni ID, neveljavna oblika, zapis zunaj dneva ali padajoči časovni vrstni red še vedno pomenijo zavrnitev. Podvojitev in neveljavnost se obravnavata v izračunu in prikažeta kot izločitev, ne kot napaka celotnega prenosa. Dnevni graf uporablja samo uporabne intervale. Lokalni CSV iz prikazanih izvornih odčitkov ohrani natančnost, doda `zapis_id`, `merilno_mesto_id`, `stanje_intervala` in `uporaben_interval` ter zunaj mreže ne ugiba začetka; ni novo strežniško branje kot `/interval-export`.
+
+Preverjanje 6. 12. 2026: 112 Rust in 88 frontend testov uspešnih, dva obstoječa izolirana testa baze preskočena, oblikovanje/Clippy/Svelte in produkcijska gradnja uspešni. Dvanajst živih kontrolnih obdobij ter zgodovinske vsote obeh mest se ujemajo z neodvisnim pregledom. Brskalniške regresije in meje preizkusa povečanega prikaza so zapisane v kontrolni matriki. Migracije in izvorne meritve niso spremenjene.

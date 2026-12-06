@@ -9,7 +9,14 @@
  const financeModule=()=>import('./finance-workspace.svelte');
  const seasonsModule=()=>import('./seasonal-overview.svelte');
  const durationModule=()=>import('./duration-curve.svelte');
+ const insightsModule=()=>import('./energy-insights.svelte');
+ const reportsModule=()=>import('./energy-reports.svelte');
+ let reportsOpen=$state(false);
+ let insightsOpen=$state(false);
+ let durationOpen=$state(false);
  const profileModule=()=>import('./day-profile.svelte');
+ const patternsModule=()=>import('./historical-patterns.svelte');
+ let patternsOpen=$state(false);
  const heatmapModule=()=>import('./energy-heatmap.svelte');
  let filtersOpen=$state(false);
  let workspace=$state('overview'),analysis=$state('heatmap'),financeVisited=$state(false);
@@ -96,8 +103,8 @@
   {/if}
   {#if pro&&workspace==='analyses'}
    <section class="panel"><h2>Podrobne analize</h2><p class="hint">Izberi en prikaz. Vsaka analiza se naloži, ko jo odpreš.</p>
-   <div class="tabs" role="group" aria-label="Vrsta analize">{#each [{key:'heatmap',label:'Toplotni zemljevid'},{key:'profile',label:'Dnevni profil'},{key:'duration',label:'Trajanje moči'},{key:'seasons',label:'Letni časi'}] as tab}<button class:chosen={analysis===tab.key} aria-pressed={analysis===tab.key} onclick={()=>analysis=tab.key}>{tab.label}</button>{/each}</div>
-   <div class="analysis-content">{#if analysis==='heatmap'}{#await heatmapModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
+   <div class="tabs" role="group" aria-label="Vrsta analize">{#each [{key:'insights',label:'Ugotovitve'},{key:'heatmap',label:'Toplotni zemljevid'},{key:'patterns',label:'Primerjava s preteklostjo'},{key:'profile',label:'Dnevni profil'},{key:'duration',label:'Trajanje moči'},{key:'seasons',label:'Letni časi'}] as tab}<button class:chosen={analysis===tab.key} aria-pressed={analysis===tab.key} onclick={()=>analysis=tab.key}>{tab.label}</button>{/each}</div>
+   <div class="analysis-content">{#if analysis==='insights'}{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti.</p>{/await}{:else if analysis==='patterns'}{#await patternsModule()}<p>Nalagam primerjavo …</p>{:then {default:HistoricalPatterns}}<HistoricalPatterns meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti.</p>{/await}{:else if analysis==='heatmap'}{#await heatmapModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
    {:else if analysis==='profile'}{#await profileModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
    {:else if analysis==='duration'}{#await durationModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
    {:else}{#await seasonsModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}{/if}</div></section>
@@ -130,8 +137,12 @@
     <p class="hint">Razlika = izbrano − primerjalno. Manjši odjem sam po sebi še ne pomeni finančnega prihranka. Odstotka pri ničelni ali negativni primerjalni osnovi ne prikazujemo. Izračune razlik opravi Rust z decimalno natančnostjo.</p>
    {/if}
   </section>{/if}
+  {#if workspace!=='analyses'}<details class="quality-panel" id="period-insights" bind:open={insightsOpen}><summary>Ugotovitve in naslednji koraki</summary>{#if insightsOpen}<div class="quality-content">{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</details>{/if}
+  <details class="quality-panel" id="period-reports" bind:open={reportsOpen}><summary>Poročila in izvoz</summary>{#if reportsOpen}<div class="quality-content">{#await reportsModule()}<p>Pripravljam poročila …</p>{:then {default:Reports}}<Reports {availability} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Poročil ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</details>
   <details class="quality-panel" id="period-quality" bind:open={qualityOpen}><summary>Pokritost in kakovost podatkov</summary>{#if qualityOpen}<div class="quality-content">{#await qualityModule()}<p>Pripravljam pregled kakovosti …</p>{:then {default:MeasurementQuality}}<MeasurementQuality meterId={result.meter.id} from={result.from} to={result.to} {availability} {pro}/>{:catch}<p role="alert">Pregleda kakovosti ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</details>
   <details class="quality-panel" id="period-night" bind:open={nightOpen}><summary>Nočni odjem in osnovna obremenitev</summary>{#if nightOpen}<div class="quality-content">{#await nightModule()}<p>Pripravljam nočni pregled …</p>{:then {default:NightOverview}}<NightOverview meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Nočnega pregleda ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</details>
+  {#if workspace!=='analyses'}<details class="quality-panel" id="period-patterns" bind:open={patternsOpen}><summary>Primerjava z vašo preteklostjo</summary>{#if patternsOpen}<div class="quality-content">{#await patternsModule()}<p>Pripravljam primerjavo …</p>{:then {default:HistoricalPatterns}}<HistoricalPatterns meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</details>{/if}
+  {#if workspace!=='analyses'}<details class="quality-panel" id="period-load" bind:open={durationOpen}><summary>Konice in trajanje obremenitve</summary>{#if durationOpen}<div class="quality-content">{#await durationModule()}<p>Pripravljam pregled obremenitev …</p>{:then {default:DurationOverview}}<DurationOverview meterId={result.meter.id} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Pregleda obremenitev ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</details>{/if}
 
  {/if}
 </section>

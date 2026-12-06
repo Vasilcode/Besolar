@@ -1,3 +1,4 @@
+import {insightDefinitions} from '../insights.ts';
 import type { PeriodComparison, MeterAvailability, PeriodAnalytics, AnalyticsResolution, AnalyticSeries, SeriesAnalysis, EnergyBalance, DailyMeasurements, MeasurementSeries, Meter } from '#lib/types/energy.js';
 
 export interface HealthResponse {
@@ -105,12 +106,13 @@ function parseAnalysis(value: unknown, expected: number, intervalSeconds: number
 	return value as unknown as SeriesAnalysis;
 }
 
-function parseBalance(value: unknown, expected: number): EnergyBalance | null {
+function parseBalance(value: unknown, expected: number, series: Pick<MeasurementSeries, 'quantity'|'direction'|'analysis'>[]): EnergyBalance | null {
 	if (value === undefined || value === null) return null;
 	const bad = () => new ApiError('Energetska razlika nima pričakovane oblike.');
+	const completeSources = ['import','export'].every(direction => series.find(s => s.quantity==='energy' && s.direction===direction)?.analysis?.coverage.status==='complete');
 	if (!isRecord(value) || value.valueBasis !== 'matchedIntervals' || value.expectedIntervals !== expected
 		|| typeof value.matchedIntervals !== 'number' || !Number.isInteger(value.matchedIntervals) || value.matchedIntervals < 0 || value.matchedIntervals > expected
-		|| value.complete !== (value.matchedIntervals === expected) || typeof value.annotatedIntervals !== 'number' || !Number.isInteger(value.annotatedIntervals)
+		|| value.complete !== (value.matchedIntervals === expected && completeSources) || typeof value.annotatedIntervals !== 'number' || !Number.isInteger(value.annotatedIntervals)
 		|| value.annotatedIntervals < 0 || value.annotatedIntervals > value.matchedIntervals) throw bad();
 	for (const [key,n] of [['available',value.matchedIntervals],['unannotated',value.matchedIntervals-value.annotatedIntervals]] as const) {
 		const v=value[key];
@@ -166,7 +168,7 @@ export async function getDailyMeasurements(
 				|| !/^-?\d+(?:\.\d+)?$/.test(row.value) || !Number.isFinite(Number(row.value))
 				|| typeof row.hasQualityFlags !== 'boolean' || !('readingQualities' in row)) throw invalid();
 			const timestamp = Date.parse(row.timestamp);
-			if (timestamp <= start || timestamp > end || timestamp <= previous || (timestamp - start) % (Number(data.intervalMinutes) * 60_000) !== 0) throw invalid();
+			if (timestamp <= start || timestamp > end || timestamp < previous) throw invalid();
 			previous = timestamp;
 			ids.add(row.id);
 			return { id: row.id, timestamp: row.timestamp, value: row.value,
@@ -184,7 +186,7 @@ export async function getDailyMeasurements(
 			quantity: item.quantity, direction: item.direction, measurements, summary, analysis: parseAnalysis(item.analysis, (end-start)/(Number(data.intervalMinutes)*60_000), Number(data.intervalMinutes)*60, String(item.quantity), start, end, measurements.length) } as MeasurementSeries;
 	});
 	return { meter: { id: meterId, name: data.meter.name }, date, timezone: data.timezone,
-		intervalMinutes: Number(data.intervalMinutes), timestampMeaning: 'intervalEnd', startUtc: data.startUtc, endUtc: data.endUtc, series, energyBalance: parseBalance(data.energyBalance, (end-start)/(Number(data.intervalMinutes)*60_000)) };
+		intervalMinutes: Number(data.intervalMinutes), timestampMeaning: 'intervalEnd', startUtc: data.startUtc, endUtc: data.endUtc, series, energyBalance: parseBalance(data.energyBalance, (end-start)/(Number(data.intervalMinutes)*60_000), series) };
 }
 
 
@@ -217,7 +219,7 @@ function parseAnalyticsSummary(value:unknown,start:number,end:number){
 			const analysis=parseAnalysis(s.analysis,(end-start)/900000,900,String(s.quantity),start,end,Number.MAX_SAFE_INTEGER);if(!analysis)throw bad();
 			return {...s,analysis} as unknown as AnalyticSeries;
 		});
-		const energyBalance=parseBalance(value.energyBalance,(end-start)/900000);if(!energyBalance)throw bad();
+		const energyBalance=parseBalance(value.energyBalance,(end-start)/900000,series);if(!energyBalance)throw bad();
 		return {series,energyBalance};
 }
 
@@ -281,9 +283,13 @@ export async function getDurationCurve(meterId:number,from:string,to:string,thre
  const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
  const normalized=(v:string)=>{const [w,f='']=v.split('.');const fraction=f.replace(/0+$/,'');return (w.replace(/^0+(?=\d)/,'')||'0')+(fraction?'.'+fraction:'');};
- if(!isRecord(d)||!isRecord(d.meter)||d.meter.id!==meterId||typeof d.meter.name!=='string'||!d.meter.name.trim()||d.from!==from||d.to!==to||d.timezone!=='Europe/Ljubljana'||d.intervalMinutes!==15||d.valueBasis!=='usableIntervals'||!isUtcTimestamp(d.startUtc)||!isUtcTimestamp(d.endUtc)||!Array.isArray(d.series)||d.series.length!==2)throw bad();
+ if(!isRecord(d)||!isRecord(d.meter)||d.meter.id!==meterId||typeof d.meter.name!=='string'||!d.meter.name.trim()||d.from!==from||d.to!==to||d.timezone!=='Europe/Ljubljana'||d.intervalMinutes!==15||d.timestampMeaning!=='intervalEnd'||d.valueBasis!=='usableIntervals'||!isUtcTimestamp(d.startUtc)||!isUtcTimestamp(d.endUtc)||!Array.isArray(d.series)||d.series.length!==2)throw bad();
  const start=Date.parse(d.startUtc),end=Date.parse(d.endUtc),expected=(end-start)/900000;
- if(!Number.isInteger(expected)||expected<1)throw bad();
+ const localDate=(n:number)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(n);
+ const time=(n:number)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Ljubljana',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(n);
+ if(!Number.isInteger(expected)||expected<1||localDate(start)!==from||localDate(end-1)!==to||time(start)!=='00:00:00'||time(end)!=='00:00:00')throw bad();
+ const compare=(a:string,b:string)=>{const [ai,af='']=normalized(a).split('.'),[bi,bf='']=normalized(b).split('.');if(ai.length!==bi.length)return ai.length>bi.length?1:-1;if(ai!==bi)return ai>bi?1:-1;const length=Math.max(af.length,bf.length),x=af.padEnd(length,'0'),y=bf.padEnd(length,'0');return x===y?0:x>y?1:-1;};
+ const bounds=(r:Record<string,unknown>)=>{if(!isUtcTimestamp(r.startUtc)||!isUtcTimestamp(r.endUtc))throw bad();const a=Date.parse(r.startUtc),b=Date.parse(r.endUtc);if(a<start||b>end||b<=a||(a-start)%900000!==0||(b-start)%900000!==0)throw bad();return [a,b];};
  for(const [index,s] of d.series.entries()){
   if(!isRecord(s)||s.direction!==(index===0?'import':'export')||!count(s.sourceLevelCount)||typeof s.sampled!=='boolean'||!Array.isArray(s.points)||s.points.length>257)throw bad();
   const a=parseAnalysis(s.analysis,expected,900,'energy',start,end,Number.MAX_SAFE_INTEGER);if(!a)throw bad();const n=a.coverage.usableIntervals;
@@ -299,6 +305,28 @@ export async function getDurationCurve(meterId:number,from:string,to:string,thre
   if(!isRecord(t)||!decimal(t.powerKw)||normalized(t.powerKw)!==normalized(thresholdKw)||!count(t.aboveIntervals)||t.aboveIntervals>n)throw bad();
   if(n===0){if(t.aboveIntervals!==0||t.aboveHours!==null||t.abovePercent!==null)throw bad();}
   else if(!decimal(t.aboveHours)||Number(t.aboveHours)!==t.aboveIntervals/4||!decimal(t.abovePercent)||Number(t.abovePercent)>100)throw bad();
+  if(n===0?t.energyKwh!==null:!decimal(t.energyKwh)||t.aboveIntervals===0&&compare(t.energyKwh,'0')!==0||t.aboveIntervals>0&&compare(t.energyKwh,'0')<=0)throw bad();
+  const peaks=s.peaks;
+  if(!isRecord(peaks)||peaks.limit!==20||peaks.truncated!==(n>20)||!count(peaks.maximumOccurrences)||!Array.isArray(peaks.items)||peaks.items.length!==Math.min(n,20)||peaks.maximumOccurrences>n||(n===0?peaks.maximumOccurrences!==0:peaks.maximumOccurrences<1))throw bad();
+  let previousPower:string|null=null,previousEnd=0;
+  const seen=new Set<string>();
+  for(const p of peaks.items){
+   if(!isRecord(p)||!decimal(p.energyKwh)||!decimal(p.powerKw)||typeof p.annotated!=='boolean')throw bad();const [a,b]=bounds(p);
+   if(b-a!==900000||seen.has(String(p.endUtc))||previousPower!==null&&(compare(p.powerKw,previousPower)>0||compare(p.powerKw,previousPower)===0&&b<=previousEnd))throw bad();
+   previousPower=p.powerKw;previousEnd=b;seen.add(String(p.endUtc));
+  }
+  if(n>0&&peaks.items[0].powerKw!==a.available.maximumPowerKw||n>0&&peaks.items[0].endUtc!==a.available.peakIntervalEndUtc||peaks.items.filter(p=>isRecord(p)&&p.powerKw===a.available.maximumPowerKw).length!==Math.min(Number(peaks.maximumOccurrences),Math.min(n,20)))throw bad();
+  const runs=t.runs;
+  if(!isRecord(runs)||runs.limit!==50||!count(runs.total)||runs.total>t.aboveIntervals||runs.truncated!==(runs.total>50)||!Array.isArray(runs.items)||runs.items.length!==Math.min(runs.total,50)||(runs.total===0)!==(t.aboveIntervals===0))throw bad();
+  const run=(r:unknown)=>{
+   if(!isRecord(r)||!count(r.intervals)||r.intervals<1||r.intervals>Number(t.aboveIntervals)||!count(r.annotatedIntervals)||r.annotatedIntervals>r.intervals||!decimal(r.hours)||Number(r.hours)!==r.intervals/4||!decimal(r.energyKwh)||compare(r.energyKwh,'0')<=0||!decimal(r.maximumPowerKw)||compare(r.maximumPowerKw,String(t.powerKw))<=0||!isUtcTimestamp(r.peakIntervalEndUtc))throw bad();
+   const [a,b]=bounds(r),peak=Date.parse(r.peakIntervalEndUtc);if((b-a)/900000!==r.intervals||peak<=a||peak>b||(peak-a)%900000!==0)throw bad();return r;
+  };
+  if(runs.total===0){if(runs.longest!==null)throw bad();}else run(runs.longest);
+  let previousRunEnd=-Infinity,sum=0;
+  for(const item of runs.items){const r=run(item);if(Date.parse(String(r.startUtc))<=previousRunEnd)throw bad();previousRunEnd=Date.parse(String(r.endUtc));sum+=Number(r.intervals);const longest=runs.longest as Record<string,unknown>;if(Number(r.intervals)>Number(longest.intervals)||r.intervals===longest.intervals&&compare(String(r.maximumPowerKw),String(longest.maximumPowerKw))>0)throw bad();}
+  if(sum>t.aboveIntervals||!runs.truncated&&sum!==t.aboveIntervals)throw bad();
+  if(!runs.truncated&&runs.total>0&&!runs.items.some(r=>isRecord(r)&&['startUtc','endUtc','intervals','hours','energyKwh','maximumPowerKw','peakIntervalEndUtc','annotatedIntervals'].every(key=>r[key]===(runs.longest as Record<string,unknown>)[key])))throw bad();
  }
  return d as unknown as import('#lib/types/energy.js').DurationCurve;
 }
@@ -449,4 +477,164 @@ export async function getNightReport(meterId:number,from:string,to:string,startH
  const b=s.baseline;
  if(b.method!=='medianNightP10NearestRank'||b.minimumNights!==3||b.minimumIntervalsPerNight!==12||b.eligibleNights!==eligible||b.annotatedIntervals!==annotations||(eligible>=3?b.unavailableReason!==null||!decimal(b.estimateKw):b.estimateKw!==null||b.unavailableReason!=='insufficientCompleteNights'))throw bad();
  return d as unknown as import('#lib/types/energy.js').NightReport;
+}
+
+export async function getPatternReport(meterId:number,from:string,to:string,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').PatternReport>{
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>31)throw new ApiError('Za primerjavo s preteklostjo izberi obdobje do 31 dni.');
+ const d=await request(`/api/meters/${meterId}/patterns?${new URLSearchParams({from,to})}`,fetcher,signal),bad=()=>new ApiError('Primerjava s preteklostjo nima pričakovane oblike.');
+ const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+ const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
+ const signed=(v:unknown):v is string=>typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
+ const zero=(v:unknown)=>typeof v==='string'&&/^0+(?:\.0+)?$/.test(v);
+ const shifted=(date:string,n:number)=>new Date(Date.parse(date)+n*86400000).toISOString().slice(0,10);
+ const weekday=(date:string)=>(new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7+1;
+ if(!isRecord(d)||!isRecord(d.meter)||d.meter.id!==meterId||typeof d.meter.name!=='string'||!d.meter.name.trim()||d.from!==from||d.to!==to||d.timezone!=='Europe/Ljubljana'||d.intervalMinutes!==15||d.timestampMeaning!=='intervalEnd'||d.method!=='sameWeekdayHourMedianIqrV1'||d.valueBasis!=='completeLocalHours'||d.divisionDecimalPlaces!==12||d.lookbackDays!==56||d.minimumReferenceDays!==4||d.fenceMultiplier!=='1.5'||d.minimumAbsoluteDeviationKw!=='0.25'||d.minimumRelativeDeviationPercent!=='25'||d.persistentMinimumDays!==3||d.persistentMinimumHoursPerDay!==3||d.referenceFrom!==shifted(from,-56)||d.referenceTo!==shifted(from,-1)||!Array.isArray(d.referenceProfiles)||d.referenceProfiles.length!==7||!Array.isArray(d.days)||d.days.length!==(Date.parse(to)-Date.parse(from))/86400000+1||!isRecord(d.summary)||!Array.isArray(d.groups)||d.groups.length!==2)throw bad();
+ const localDate=(n:number)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(n);
+ const time=(n:number)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Ljubljana',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(n);
+ for(const field of ['startUtc','endUtc','referenceStartUtc','referenceEndUtc'])if(!isUtcTimestamp(d[field])||time(Date.parse(String(d[field])))!=='00:00:00')throw bad();
+ const start=Date.parse(String(d.startUtc)),end=Date.parse(String(d.endUtc));if(localDate(start)!==from||localDate(end-1)!==to||localDate(Date.parse(String(d.referenceStartUtc)))!==d.referenceFrom||d.referenceEndUtc!==d.startUtc)throw bad();
+ const referenceKeys=['medianPowerKw','lowerQuartileKw','upperQuartileKw','lowerFenceKw','upperFenceKw','minimumDeviationKw'] as const;
+ for(const [w,profile] of d.referenceProfiles.entries()){
+  if(!isRecord(profile)||profile.weekday!==w+1||!Array.isArray(profile.hours)||profile.hours.length!==24)throw bad();
+  for(const [h,hour] of profile.hours.entries()){
+   if(!isRecord(hour)||hour.hour!==h)throw bad();
+   for(const direction of ['import','export'] as const){const r=hour[direction];if(!isRecord(r)||!count(r.sampleDays)||r.sampleDays>8||!count(r.annotatedIntervals)||r.annotatedIntervals>r.sampleDays*8||!Array.isArray(r.dates)||r.dates.length!==r.sampleDays)throw bad();let previous='';
+    for(const date of r.dates){if(!calendarDate(date)||date<=previous||date<String(d.referenceFrom)||date>String(d.referenceTo)||weekday(date)!==w+1)throw bad();previous=date;}
+    for(const key of referenceKeys)if(r.sampleDays>=4?!decimal(r[key]):r[key]!==null)throw bad();
+    if(r.sampleDays>=4&&(Number(r.lowerFenceKw)>Number(r.lowerQuartileKw)||Number(r.lowerQuartileKw)>Number(r.medianPowerKw)||Number(r.medianPowerKw)>Number(r.upperQuartileKw)||Number(r.upperQuartileKw)>Number(r.upperFenceKw)||Number(r.minimumDeviationKw)<0.25))throw bad();
+   }
+  }
+ }
+ const totals=()=>({comparableHours:0,aboveHours:0,belowHours:0,incompleteHours:0,insufficientHistoryHours:0,nonexistentHours:0});
+ const summary={import:totals(),export:totals()};
+ const counters=['expectedIntervals','usableIntervals','annotatedIntervals','invalidReadings'] as const;
+ function value(v:unknown,expected:number,day:boolean):import('#lib/types/energy.js').PatternValue{
+  if(!isRecord(v))throw bad();for(const key of counters)if(!count(v[key]))throw bad();
+  if(v.expectedIntervals!==expected||Number(v.usableIntervals)>expected||Number(v.annotatedIntervals)>Number(v.usableIntervals)||!count(v.referenceSampleDays)||v.referenceSampleDays>8)throw bad();
+  if(v.usableIntervals===0?v.energyKwh!==null||v.averagePowerKw!==null:!decimal(v.energyKwh)||!decimal(v.averagePowerKw))throw bad();
+  if(expected===0?v.referenceEnergyKwh!==null||v.referencePowerKw!==null:v.referenceSampleDays>=4?!decimal(v.referenceEnergyKwh)||!decimal(v.referencePowerKw):v.referenceEnergyKwh!==null||v.referencePowerKw!==null)throw bad();
+  const complete=expected>0&&v.usableIntervals===expected&&v.invalidReadings===0;
+  const state=expected===0?'nonexistentHour':!complete?'incompleteCurrent':v.referenceSampleDays<4?'insufficientHistory':day?'compared':null;
+  if(state!==null?v.status!==state:!['above','below','withinRange'].includes(String(v.status)))throw bad();
+  const compared=['above','below','withinRange','compared'].includes(String(v.status));
+  if(compared){if(!signed(v.differenceKwh)||!signed(v.differencePowerKw))throw bad();if(zero(v.referenceEnergyKwh)?v.percentChange!==null||v.percentUnavailableReason!=='zeroBaseline':!signed(v.percentChange)||v.percentUnavailableReason!==null)throw bad();}
+  else if([v.differenceKwh,v.differencePowerKw,v.percentChange,v.percentUnavailableReason].some(x=>x!==null))throw bad();
+  return v as unknown as import('#lib/types/energy.js').PatternValue;
+ }
+ for(const [i,raw] of d.days.entries()){
+  if(!isRecord(raw)||raw.date!==shifted(from,i)||raw.weekday!==weekday(String(raw.date))||!Array.isArray(raw.hours)||raw.hours.length!==24)throw bad();
+  const sums={import:{expectedIntervals:0,usableIntervals:0,annotatedIntervals:0,invalidReadings:0},export:{expectedIntervals:0,usableIntervals:0,annotatedIntervals:0,invalidReadings:0}};
+  const samples={import:8,export:8};
+  for(const [h,hour] of raw.hours.entries()){
+   if(!isRecord(hour)||hour.hour!==h||!isRecord(hour.import)||![0,4,8].includes(Number(hour.import.expectedIntervals)))throw bad();
+   const expected=Number(hour.import.expectedIntervals);
+   for(const direction of ['import','export'] as const){const v=value(hour[direction],expected,false);const profile=d.referenceProfiles[Number(raw.weekday)-1];if(!isRecord(profile)||!Array.isArray(profile.hours)||!isRecord(profile.hours[h])||!isRecord(profile.hours[h][direction])||v.referenceSampleDays!==profile.hours[h][direction].sampleDays)throw bad();if(expected>0)samples[direction]=Math.min(samples[direction],v.referenceSampleDays);for(const key of counters)sums[direction][key]+=v[key];const c=summary[direction];switch(v.status){case 'above':c.aboveHours++;c.comparableHours++;break;case 'below':c.belowHours++;c.comparableHours++;break;case 'withinRange':c.comparableHours++;break;case 'incompleteCurrent':c.incompleteHours++;break;case 'insufficientHistory':c.insufficientHistoryHours++;break;default:c.nonexistentHours++;}}
+  }
+  if(![92,96,100].includes(sums.import.expectedIntervals))throw bad();
+  for(const direction of ['import','export'] as const){const v=value(raw[direction],sums[direction].expectedIntervals,true);for(const key of counters)if(v[key]!==sums[direction][key])throw bad();if(v.referenceSampleDays!==samples[direction])throw bad();}
+ }
+ for(const direction of ['import','export'] as const){const s=d.summary[direction];if(!isRecord(s))throw bad();for(const key of Object.keys(summary[direction]) as (keyof typeof summary.import)[])if(s[key]!==summary[direction][key])throw bad();const runs=d.summary[direction==='import'?'importRuns':'exportRuns'];if(!Array.isArray(runs)||runs.length>10)throw bad();let previous='';for(const r of runs){if(!isRecord(r)||!calendarDate(r.from)||!calendarDate(r.to)||r.from<from||r.to>to||r.from<=previous||r.to<r.from||!['above','below'].includes(String(r.direction))||r.days!==(Date.parse(r.to)-Date.parse(r.from))/86400000+1||Number(r.days)<3||!count(r.affectedHours)||r.affectedHours<Number(r.days)*3||r.affectedHours>Number(r.days)*24)throw bad();previous=r.to;}}
+ for(const [i,g] of d.groups.entries()){if(!isRecord(g)||g.kind!==(i===0?'weekday':'weekend'))throw bad();const days=d.days.filter(v=>isRecord(v)&&Number(v.weekday)>=(i===0?1:6)&&Number(v.weekday)<=(i===0?5:7));if(g.selectedDays!==days.length)throw bad();for(const direction of ['import','export'] as const){const v=g[direction];if(!isRecord(v)||!count(v.completeDays)||!count(v.comparableDays)||v.comparableDays>v.completeDays||v.completeDays>days.length)throw bad();if(v.comparableDays===0?v.averageMeasuredKwhPerDay!==null||v.averageReferenceKwhPerDay!==null:!decimal(v.averageMeasuredKwhPerDay)||!decimal(v.averageReferenceKwhPerDay))throw bad();}}
+ return d as unknown as import('#lib/types/energy.js').PatternReport;
+}
+
+export async function getInsights(meterId:number,from:string,to:string,thresholdKw='5',startHour=22,endHour=6,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').InsightsReport>{
+ const hour=(n:number)=>Number.isInteger(n)&&n>=0&&n<=23;
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>31||!/^\d{1,22}(?:\.\d{1,20})?$/.test(thresholdKw)||!hour(startHour)||!hour(endHour)||startHour===endHour)throw new ApiError('Izberite obdobje do 31 dni, različni uri nočnega okna in nenegativen prag.');
+ const d=await request(`/api/meters/${meterId}/insights?${new URLSearchParams({from,to,thresholdKw,startHour:String(startHour),endHour:String(endHour)})}`,fetcher,signal);
+ const bad=()=>new ApiError('Ugotovitve nimajo pričakovane podatkovne podlage.');
+ const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
+ const normal=(v:string)=>{const [w,f='']=v.split('.'),tail=f.replace(/0+$/,'');return (w.replace(/^0+(?=\d)/,'')||'0')+(tail?'.'+tail:'');};
+ const shift=(date:string,n:number)=>new Date(Date.parse(date)+n*86400000).toISOString().slice(0,10);
+ if(!isRecord(d)||!isRecord(d.meter)||d.meter.id!==meterId||typeof d.meter.name!=='string'||!d.meter.name.trim()||d.from!==from||d.to!==to||d.timezone!=='Europe/Ljubljana'||d.intervalMinutes!==15||d.timestampMeaning!=='intervalEnd'||d.method!=='evidenceRulesV1'||d.startHour!==startHour||d.endHour!==endHour||!decimal(d.thresholdKw)||normal(d.thresholdKw)!==normal(thresholdKw)||d.referenceFrom!==shift(from,-56)||d.referenceTo!==shift(from,-1)||!isUtcTimestamp(d.startUtc)||!isUtcTimestamp(d.endUtc)||!Array.isArray(d.series)||d.series.length!==2||!Array.isArray(d.findings)||d.findings.length<2||d.findings.length>9)throw bad();
+ const a=Date.parse(d.startUtc),b=Date.parse(d.endUtc),expected=(b-a)/900000;
+ const localDate=(n:number)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(n);
+ const time=(n:number)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Ljubljana',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(n);
+ if(!Number.isSafeInteger(expected)||expected<1||localDate(a)!==from||localDate(b-1)!==to||time(a)!=='00:00:00'||time(b)!=='00:00:00')throw bad();
+ const clockHour=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'});
+ const slots=new Set<string>();for(let t=a;t<b;t+=3600000)slots.add(clockHour.format(t));
+ const analyses=d.series.map((s,i)=>{if(!isRecord(s)||s.direction!==(i===0?'import':'export'))throw bad();const v=parseAnalysis(s.analysis,expected,900,'energy',a,b,Number.MAX_SAFE_INTEGER);if(!v)throw bad();return v;});
+ const ids=new Set<string>();let lastPriority=-1;
+ for(const f of d.findings){
+  if(!isRecord(f)||typeof f.kind!=='string'||!Object.hasOwn(insightDefinitions,f.kind)||!['import','export'].includes(String(f.direction))||f.id!==`${f.kind}:${f.direction}`||ids.has(String(f.id)))throw bad();ids.add(String(f.id));
+  const kind=f.kind as keyof typeof insightDefinitions,def=insightDefinitions[kind];
+  if(f.source!==def.source||f.priority!==def.priority||!Array.isArray(f.evidence)||f.evidence.length!==def.keys.length)throw bad();
+  const priority=['data','review','information'].indexOf(def.priority);if(priority<lastPriority)throw bad();lastPriority=priority;
+  const values:Record<string,string>={};
+  for(const [i,v] of f.evidence.entries()){
+   if(!isRecord(v)||v.key!==def.keys[i]||!decimal(v.value))throw bad();values[String(v.key)]=v.value;
+   if(!['thresholdKw','aboveDurationHours','abovePercent','aboveEnergyKwh','longestHours','maximumPowerKw','baselineKw'].includes(String(v.key))&&(!/^\d+$/.test(v.value)||!Number.isSafeInteger(Number(v.value))))throw bad();
+  }
+  const v=(key:string)=>Number(values[key]);const analysis=analyses[f.direction==='import'?0:1],c=analysis.coverage;
+  if(f.focus!==null){if(!isRecord(f.focus)||!isUtcTimestamp(f.focus.startUtc)||!isUtcTimestamp(f.focus.endUtc))throw bad();const s=Date.parse(f.focus.startUtc),e=Date.parse(f.focus.endUtc);if(s<a||e>b||e<=s||(s-a)%900000!==0||(e-a)%900000!==0)throw bad();}
+  if(kind==='noData'||kind==='incompleteData'){
+   if(v('missingIntervals')!==c.missingIntervals||v('duplicateIntervals')!==c.duplicateIntervals||v('invalidReadings')!==c.invalidReadings||f.focus!==null||(kind==='noData'?c.usableIntervals!==0:c.status!=='partial'))throw bad();
+  }else if(c.usableIntervals===0)throw bad();
+  if(kind==='qualityAnnotations'&&(v('annotatedIntervals')!==c.annotatedIntervals||c.annotatedIntervals===0||f.focus!==null))throw bad();
+  if(f.source==='patterns'){
+   if(v('aboveHours')+v('belowHours')>v('comparableHours')||v('comparableHours')+v('insufficientHistoryHours')+v('incompleteHours')!==slots.size)throw bad();
+   if(kind==='historyUnavailable'&&v('comparableHours')!==0||kind==='historicalWithinRange'&&(v('comparableHours')===0||v('aboveHours')+v('belowHours')!==0)||kind==='historicalDeviation'&&v('aboveHours')+v('belowHours')===0)throw bad();
+   if(kind==='persistentAbove'||kind==='persistentBelow'){if(f.focus===null||v('runDays')<3||v('affectedHours')<v('runDays')*3||v('affectedHours')>v('runDays')*24||v('affectedHours')>v(kind==='persistentAbove'?'aboveHours':'belowHours'))throw bad();const focus=f.focus as Record<string,unknown>,s=Date.parse(String(focus.startUtc)),e=Date.parse(String(focus.endUtc));if(time(s)!=='00:00:00'||time(e)!=='00:00:00'||(Date.parse(localDate(e-1))-Date.parse(localDate(s)))/86400000+1!==v('runDays'))throw bad();}else if(f.focus!==null)throw bad();
+  }
+  if(f.source==='night'&&(f.direction!=='import'||v('eligibleNights')>(Date.parse(to)-Date.parse(from))/86400000+1||v('minimumNights')!==3||f.focus!==null||(kind==='nightBaseline'?v('eligibleNights')<3:v('eligibleNights')>=3)))throw bad();
+  if(f.source==='load'){
+   if(normal(values.thresholdKw)!==normal(thresholdKw)||f.focus===null)throw bad();
+   if(kind==='thresholdDuration'){if(v('aboveIntervals')<1||v('aboveIntervals')>c.usableIntervals||v('aboveDurationHours')!==v('aboveIntervals')/4||Math.abs(v('abovePercent')-v('aboveIntervals')*100/c.usableIntervals)>1e-10||v('aboveEnergyKwh')<=0||v('runCount')<1||v('runCount')>v('aboveIntervals')||v('longestHours')<0.25||v('longestHours')>v('aboveDurationHours')||(Date.parse(String((f.focus as Record<string,unknown>).endUtc))-Date.parse(String((f.focus as Record<string,unknown>).startUtc)))/3600000!==v('longestHours'))throw bad();}
+   else if(values.maximumPowerKw!==analysis.available.maximumPowerKw||v('maximumOccurrences')<1||v('maximumOccurrences')>c.usableIntervals||(Date.parse(String((f.focus as Record<string,unknown>).endUtc))-Date.parse(String((f.focus as Record<string,unknown>).startUtc)))!==900000||(f.focus as Record<string,unknown>).endUtc!==analysis.available.peakIntervalEndUtc||kind==='zeroMeasurements'&&v('maximumPowerKw')!==0||kind==='measuredMaximum'&&v('maximumPowerKw')<=0)throw bad();
+  }
+ }
+ for(const [i,direction] of ['import','export'].entries()){
+  const selected=d.findings.filter(f=>isRecord(f)&&f.direction===direction) as Record<string,unknown>[];
+  const kinds=selected.map(f=>String(f.kind));const c=analyses[i].coverage;
+  if(c.usableIntervals===0?(kinds.length!==1||kinds[0]!=='noData'):(kinds.includes('noData')||kinds.includes('incompleteData')!==(c.status==='partial')||kinds.includes('qualityAnnotations')!==(c.annotatedIntervals>0)||selected.filter(f=>f.source==='patterns').length!==1||selected.filter(f=>f.source==='load').length!==1||selected.filter(f=>f.source==='night').length!==(i===0?1:0)))throw bad();
+ }
+ return d as unknown as import('#lib/types/energy.js').InsightsReport;
+}
+
+export async function getEnergyReport(meterId:number,from:string,to:string,grouping:'month'|'year'='month',fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').SignedReport>{
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!['month','year'].includes(grouping))throw new ApiError('Izberite veljavno obdobje do 1096 dni in združevanje po mesecih ali letih.');
+ const d=await request(`/api/meters/${meterId}/report?${new URLSearchParams({from,to,grouping})}`,fetcher,signal);
+ const bad=()=>new ApiError('Poročilo nima pričakovane oblike ali pokritosti.');
+ const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+ const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
+ const signed=(v:unknown)=>typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
+ if(!isRecord(d)||typeof d.signature!=='string'||!/^[a-f\d]{64}$/.test(d.signature)||!isRecord(d.report))throw bad();
+ const r=d.report;if(!isRecord(r.meter)||r.meter.id!==meterId||typeof r.meter.name!=='string'||!r.meter.name.trim()||r.from!==from||r.to!==to||r.grouping!==grouping||r.timezone!=='Europe/Ljubljana'||r.intervalMinutes!==15||r.timestampMeaning!=='intervalEnd'||r.method!=='energyReportV1'||!isUtcTimestamp(r.startUtc)||!isUtcTimestamp(r.endUtc)||!isUtcTimestamp(r.generatedAtUtc)||!isUtcTimestamp(r.expiresAtUtc)||Date.parse(r.expiresAtUtc)-Date.parse(r.generatedAtUtc)!==1800000||!Array.isArray(r.rows)||!r.rows.length||r.rows.length>(grouping==='month'?37:4))throw bad();
+ const localDate=(n:number)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(n);
+ const clock=(n:number)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Ljubljana',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(n);
+ const a=Date.parse(r.startUtc),b=Date.parse(r.endUtc);if(b<=a||localDate(a)!==from||localDate(b-1)!==to||clock(a)!=='00:00:00'||clock(b)!=='00:00:00')throw bad();
+ const summary=(v:unknown,start:number,end:number)=>{
+  const expected=(end-start)/900000;if(!Number.isSafeInteger(expected)||expected<1||!isRecord(v)||!count(v.matchedIntervals)||v.matchedIntervals>expected)throw bad();
+  for(const direction of ['import','export']){
+   const s=v[direction];if(!isRecord(s))throw bad();for(const key of ['expectedIntervals','receivedIntervals','usableIntervals','missingIntervals','duplicateIntervals','invalidReadings','annotatedIntervals'])if(!count(s[key]))throw bad();
+   if(s.expectedIntervals!==expected||Number(s.receivedIntervals)>expected||Number(s.usableIntervals)>Number(s.receivedIntervals)||s.missingIntervals!==expected-Number(s.receivedIntervals)||Number(s.duplicateIntervals)>Number(s.receivedIntervals)||Number(s.annotatedIntervals)>Number(s.usableIntervals)||s.complete!==(s.usableIntervals===expected&&s.invalidReadings===0)||!decimal(s.coveragePercent)||Math.abs(Number(s.coveragePercent)-Number(s.usableIntervals)*100/expected)>1e-10||Number(v.matchedIntervals)>Number(s.usableIntervals))throw bad();
+   if(s.usableIntervals===0){if([s.energyKwh,s.averagePowerKw,s.maximumPowerKw,s.peakIntervalEndUtc].some(x=>x!==null))throw bad();}
+   else if(!decimal(s.energyKwh)||!decimal(s.averagePowerKw)||!decimal(s.maximumPowerKw)||!isUtcTimestamp(s.peakIntervalEndUtc)||Date.parse(s.peakIntervalEndUtc)<=start||Date.parse(s.peakIntervalEndUtc)>end||(Date.parse(s.peakIntervalEndUtc)-start)%900000!==0)throw bad();
+  }
+  const i=v.import as Record<string,unknown>,e=v.export as Record<string,unknown>;if(i.complete&&e.complete&&v.matchedIntervals===expected?!signed(v.netImportKwh):v.netImportKwh!==null)throw bad();
+ };
+ summary(r.summary,a,b);let next=from,previous=a;
+ for(const row of r.rows){
+  if(!isRecord(row)||row.from!==next||!calendarDate(row.to)||!isUtcTimestamp(row.startUtc)||!isUtcTimestamp(row.endUtc))throw bad();
+  const endDate=grouping==='year'?`${next.slice(0,4)}-12-31`:new Date(Date.UTC(Number(next.slice(0,4)),Number(next.slice(5,7)),0)).toISOString().slice(0,10),last=endDate>to?to:endDate;
+  const start=Date.parse(row.startUtc),end=Date.parse(row.endUtc);
+  if(row.to!==last||row.label!==next.slice(0,grouping==='year'?4:7)||row.calendarPartial!==(next!==(grouping==='year'?`${next.slice(0,4)}-01-01`:`${next.slice(0,7)}-01`)||last!==endDate)||start!==previous||end<=start||end>b||localDate(start)!==next||localDate(end-1)!==last||clock(start)!=='00:00:00'||clock(end)!=='00:00:00')throw bad();
+  summary(row.summary,start,end);previous=end;next=new Date(Date.parse(last)+86400000).toISOString().slice(0,10);
+ }
+ if(previous!==b)throw bad();return d as unknown as import('#lib/types/energy.js').SignedReport;
+}
+export type ReportFormat='csv'|'xlsx'|'pdf';
+async function downloadResponse(path:string,fetcher:Fetcher,signal:AbortSignal|undefined,payload?:Record<string,unknown>):Promise<Blob>{
+ const timeout=AbortSignal.timeout(25000);let response:Response;
+ try{response=await fetcher(path,{method:payload?'POST':'GET',headers:{Accept:'*/*',...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),signal:signal?AbortSignal.any([signal,timeout]):timeout,cache:'no-store'});}catch(e){if(signal?.aborted)throw e;throw new ApiError(timeout.aborted?'Priprava prenosa je trajala predolgo.':'Prenosa ni mogoče pridobiti.');}
+ if(!response.ok){let message=`Prenos ni uspel (HTTP ${response.status}).`;try{const data=await response.json();if(isRecord(data)&&typeof data.error==='string')message=data.error;}catch{}throw new ApiError(message,response.status);}
+ const data=await response.arrayBuffer();if(data.byteLength>16*1024*1024)throw new ApiError('Datoteka je prevelika. Izberite krajše obdobje.');return new Blob([data],{type:response.headers.get('content-type')??'application/octet-stream'});
+}
+export async function exportEnergyReport(snapshot:import('#lib/types/energy.js').SignedReport,format:ReportFormat,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<Blob>{
+ if(!['csv','xlsx','pdf'].includes(format)||!Number.isInteger(snapshot.report.meter.id)||snapshot.report.meter.id<1)throw new ApiError('Vrsta prenosa ni veljavna.');
+ return downloadResponse(`/api/meters/${snapshot.report.meter.id}/report-export`,fetcher,signal,{snapshot,format});
+}
+export async function exportIntervalCsv(meterId:number,from:string,to:string,series:'import'|'export'|'power'|'energy'|'all'='energy',fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<Blob>{
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>31||!['import','export','power','energy','all'].includes(series))throw new ApiError('Za posamezne meritve izberite obdobje do 31 dni in vrsto podatkov.');
+ return downloadResponse(`/api/meters/${meterId}/interval-export?${new URLSearchParams({from,to,series})}`,fetcher,signal);
 }

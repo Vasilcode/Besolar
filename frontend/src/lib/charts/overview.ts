@@ -19,7 +19,11 @@ export function shortCalendarLabel(date:string):string {
 
 export function balanceExplanation(balance:EnergyBalance|null|undefined,scope:'day'|'period'='day'):string {
  if(!balance?.complete||balance.available.netImportKwh===null)return scope==='day'?'Za razliko celotnega dne potrebujemo vse meritve prevzema in oddaje.':'Za razliko celotnega obdobja potrebujemo vse meritve prevzema in oddaje.';
- const {direction,netImportKwh}=balance.available;
+ return netDifferenceExplanation(balance.available.netImportKwh);
+}
+
+export function netDifferenceExplanation(netImportKwh:string):string {
+ const direction=/^-?0+(?:\.0+)?$/.test(netImportKwh)?'balanced':netImportKwh.startsWith('-')?'netExport':'netImport';
  if(direction==='balanced')return 'Prevzeli in oddali ste enako količino energije.';
  const amount=metricLabel(netImportKwh.replace(/^-/,''));
  if(amount==='0')return direction==='netExport'?'Oddaja je za manj kot 0,001 kWh večja od prevzema.':'Prevzem je za manj kot 0,001 kWh večji od oddaje.';

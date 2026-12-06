@@ -1,4 +1,6 @@
 <script lang="ts">
+ const uid=$props.id();
+ import {untrack} from 'svelte';
  import {getNightReport} from '#lib/api/client.js';
  import {metricLabel} from '#lib/charts/daily.js';
  import {Button} from '#lib/components/ui/button/index.js';
@@ -6,9 +8,9 @@
  import {ChartCore,Svg,Axis,Grid} from 'layerchart/svg';
  import {scaleBand} from 'd3-scale';
 
- let {meterId,from,to}:{meterId:number;from:string;to:string}=$props();
+ let {meterId,from,to,initialStartHour=22,initialEndHour=6}:{meterId:number;from:string;to:string;initialStartHour?:number;initialEndHour?:number}=$props();
  let report=$state.raw<NightReport|null>(null),loading=$state(false),error=$state(''),retry=$state(0);
- let startHour=$state(22),endHour=$state(6),appliedStart=$state(22),appliedEnd=$state(6);
+ let startHour=$state(untrack(()=>initialStartHour)),endHour=$state(untrack(()=>initialEndHour)),appliedStart=$state(untrack(()=>initialStartHour)),appliedEnd=$state(untrack(()=>initialEndHour));
  let chartMode=$state<'energy'|'power'>('energy'),page=$state(0),allRows=$state(false);
  const pageSize=31;
  const hour=(n:number)=>`${String(n).padStart(2,'0')}:00`;
@@ -42,8 +44,8 @@
 <div class="night-overview">
  <p class="hint">Odjem in oddaja iz omrežja v izbranih urah. Obdobje: {date(from)}–{date(to)} · Europe/Ljubljana.</p>
  <form class="night-settings" onsubmit={e=>{e.preventDefault();apply();}}>
-  <label><span id="night-start-label">Začetek nočnega okna</span><select aria-labelledby="night-start-label" bind:value={startHour}>{#each Array.from({length:24},(_,i)=>i) as h}<option value={h}>{hour(h)}</option>{/each}</select></label>
-  <label><span id="night-end-label">Konec nočnega okna</span><select aria-labelledby="night-end-label" bind:value={endHour}>{#each Array.from({length:24},(_,i)=>i) as h}<option value={h}>{hour(h)}</option>{/each}</select></label>
+  <label><span id={`${uid}-night-start-label`}>Začetek nočnega okna</span><select aria-labelledby={`${uid}-night-start-label`} bind:value={startHour}>{#each Array.from({length:24},(_,i)=>i) as h}<option value={h}>{hour(h)}</option>{/each}</select></label>
+  <label><span id={`${uid}-night-end-label`}>Konec nočnega okna</span><select aria-labelledby={`${uid}-night-end-label`} bind:value={endHour}>{#each Array.from({length:24},(_,i)=>i) as h}<option value={h}>{hour(h)}</option>{/each}</select></label>
   <Button type="submit" disabled={loading||startHour===endHour}>Uporabi uri</Button>
  </form>
  {#if startHour===endHour}<p class="hint" role="alert">Začetek in konec morata biti različna.</p>{:else if dirty}<p class="hint">Za spremenjeni uri izberite »Uporabi uri«. Prikaz spodaj še uporablja {hour(appliedStart)}–{hour(appliedEnd)}.</p>{/if}
@@ -63,7 +65,7 @@
    {:else}<p class="unavailable">Za oceno še ni dovolj popolnih noči.</p><p class="hint">Potrebujemo vsaj {summary.baseline.minimumNights} cele noči, vsako z najmanj {summary.baseline.minimumIntervalsPerNight/4} urami uporabnih meritev odjema. V izboru jih je {summary.baseline.eligibleNights}.{#if from===to} Za več noči odprite <a href="/?view=period&amp;section=overview">Pregled obdobja</a>.{:else} Izberite daljše obdobje ali preverite pokritost.{/if}</p>{/if}
    <p class="hint">To je ocena osnovne obremenitve omrežja. Ne pove, katere naprave delujejo. Sončna elektrarna ali baterija lahko zmanjšata odjem, zato ta ocena ne predstavlja celotne porabe objekta.</p>
   </section>
-  <div class="chart-heading"><h3>Primerjava nočnih oken</h3><label><span id="night-chart-label">Prikaz grafa</span><select aria-labelledby="night-chart-label" bind:value={chartMode}><option value="energy">Energija · kWh</option><option value="power">Povprečna moč · kW</option></select></label></div>
+  <div class="chart-heading"><h3>Primerjava nočnih oken</h3><label><span id={`${uid}-night-chart-label`}>Prikaz grafa</span><select aria-labelledby={`${uid}-night-chart-label`} bind:value={chartMode}><option value="energy">Energija · kWh</option><option value="power">Povprečna moč · kW</option></select></label></div>
   <div class="legend"><span><i></i>Odjem</span><span><i class="export"></i>Oddaja</span><small>{unit}</small></div>
   {#if data.some(d=>d.first!==null||d.second!==null)}
    <div class="chart" role="img" aria-label={`Nočni odjem in oddaja v ${unit}. Datumi označujejo začetek nočnega okna. Natančne vrednosti in pokritost so v tabeli spodaj.`}>

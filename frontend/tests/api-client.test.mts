@@ -142,12 +142,12 @@ test('decimal labels keep every digit without a floating-point conversion', asyn
 });
 
 
-test('end-stamped readings accept final midnight and reject first midnight, off-grid and repeated instants', async () => {
+test('end-stamped source readings preserve final midnight and repeated or off-grid records for diagnostics', async () => {
 	const { getDailyMeasurements } = await import('../src/lib/api/client.ts');
 	const end = dayFixture();
 	end.series[0].measurements[0].timestamp = end.endUtc;
 	assert.equal((await getDailyMeasurements(1, end.date, jsonFetch(end))).series[0].measurements[0].timestamp, end.endUtc);
-	for (const timestamp of [end.startUtc, '2026-11-27T23:15:00Z', '2026-11-27T08:16:00Z']) {
+	for (const timestamp of [end.startUtc, '2026-11-27T23:15:00Z']) {
 		const invalid = dayFixture(); invalid.series[0].measurements[0].timestamp = timestamp;
 		await assert.rejects(getDailyMeasurements(1, invalid.date, jsonFetch(invalid)), ApiError);
 	}
@@ -156,7 +156,10 @@ test('end-stamped readings accept final midnight and reject first midnight, off-
 	repeated.series[0].measurements.push({ ...repeated.series[0].measurements[0], id: '2' });
 	repeated.series[0].summary.count = 2;
 	repeated.series[0].summary.qualityFlagCount = 2;
-	await assert.rejects(getDailyMeasurements(1, repeated.date, jsonFetch(repeated)), ApiError);
+	assert.equal((await getDailyMeasurements(1, repeated.date, jsonFetch(repeated))).series[0].measurements.length, 2);
+	const offGrid = dayFixture();
+	offGrid.series[0].measurements[0].timestamp = '2026-11-27T08:16:00Z';
+	assert.equal((await getDailyMeasurements(1, offGrid.date, jsonFetch(offGrid))).series[0].measurements[0].timestamp, '2026-11-27T08:16:00Z');
 });
 
 test('interval labels retain both UTC offsets across the repeated autumn hour', async () => {

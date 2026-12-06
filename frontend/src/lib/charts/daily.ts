@@ -76,6 +76,23 @@ export function dailyIntervals(measurements:DailyMeasurement[],startUtc:string,e
  });
 }
 
+export function dailyReadingStates(measurements:DailyMeasurement[],startUtc:string,endUtc:string,intervalMinutes:number) {
+ const points=new Map(dailyIntervals(measurements,startUtc,endUtc,intervalMinutes).map(point=>[point.end,point.reason]));
+ return new Map(measurements.map(row=>[row.id,points.get(Date.parse(row.timestamp))??'offGrid']));
+}
+
+export function dailySourceCsv(measurements:DailyMeasurement[],context:{startUtc:string;endUtc:string;intervalMinutes:number;meter:{id:number;name:string};readingType:string;unit:string|null}):string {
+ const states=dailyReadingStates(measurements,context.startUtc,context.endUtc,context.intervalMinutes);
+ const cell=(value:string,text=true)=>`"${(text&&/^[\s\u0000-\u001f]*[=+@-]/u.test(value)?`'${value}`:value).replaceAll('"','""')}"`;
+ const header=['merilno_mesto','interval_od_utc','interval_do_utc','interval_ljubljana','vrsta_meritve','enota','vrednost','ima_oznake_kakovosti','oznake_kakovosti','zapis_id','merilno_mesto_id','stanje_intervala','uporaben_interval'];
+ const rows=measurements.map(row=>{
+  const state=states.get(row.id)!;
+  const fields=[context.meter.name,state==='offGrid'?'':new Date(Date.parse(row.timestamp)-context.intervalMinutes*60_000).toISOString(),row.timestamp,state==='offGrid'?`Čas zapisa: ${localTime(row.timestamp,true)}`:intervalLabel(row.timestamp,context.intervalMinutes),context.readingType,context.unit??'',row.value,String(row.hasQualityFlags),JSON.stringify(row.readingQualities),row.id,String(context.meter.id),state,String(state==='usable')];
+  return fields.map((value,i)=>cell(value,![6,9,10].includes(i))).join(';');
+ });
+ return '\uFEFF'+[header.map(value=>cell(value)).join(';'),...rows].join('\r\n')+'\r\n';
+}
+
 export function intervalClock(points:IntervalPoint[],endUtc:string) {
  const end=Date.parse(endUtc),occurrences=new Map<string,number>();
  for(const point of points){const label=localTime(point.time);occurrences.set(label,(occurrences.get(label)??0)+1);}

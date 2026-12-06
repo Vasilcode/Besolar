@@ -1,12 +1,13 @@
 <script lang="ts">
+ const uid=$props.id();
  import {getMeasurementQuality} from '#lib/api/client.js';
  import {metricLabel} from '#lib/charts/daily.js';
  import {Button} from '#lib/components/ui/button/index.js';
  import type {MeterAvailability,QualityReport} from '#lib/types/energy.js';
- let {meterId,from,to,availability,pro=false,preferredReadingType='' }:{meterId:number;from:string;to:string;availability:MeterAvailability;pro?:boolean;preferredReadingType?:string}=$props();
+ let {meterId,from,to,availability,pro=false,preferredReadingType='',preferredDirection }:{meterId:number;from:string;to:string;availability:MeterAvailability;pro?:boolean;preferredReadingType?:string;preferredDirection?:'import'|'export'}=$props();
  let report=$state.raw<QualityReport|null>(null),loading=$state(false),error=$state(''),retry=$state(0),selected=$state(''),category=$state<'missing'|'duplicate'|'invalid'|'annotated'>('missing'),all=$state(false);
  let sources=$derived(report?.series.filter(s=>pro||s.quantity==='energy')??[]);
- let series=$derived(sources.find(s=>s.readingType===(selected||preferredReadingType))??sources[0]);
+ let series=$derived(sources.find(s=>s.readingType===(selected||preferredReadingType))??sources.find(s=>s.quantity==='energy'&&s.direction===preferredDirection)??sources[0]);
  let group=$derived(series?.[category]);
  let ranges=$derived(all?group?.items:group?.items.slice(0,12));
  let latest=$derived(availability.series.find(s=>s.readingType===series?.readingType)?.lastIntervalEndUtc);
@@ -22,13 +23,13 @@
  <p class="scope">Izbrano obdobje: {from}–{to} · Europe/Ljubljana</p>
  <div aria-live="polite">{#if loading}<p class="note">Preverjam pokritost in kakovost …</p>{:else if error}<div class="note" role="alert"><p>{error}</p><Button variant="outline" onclick={()=>retry++}>Poskusi znova</Button></div>{/if}</div>
  {#if report&&series}
-  <label class="source-picker"><span id="quality-series-label">Izberite vrsto meritve</span><select aria-labelledby="quality-series-label" value={series.readingType} onchange={event=>{selected=event.currentTarget.value;all=false;}}>{#each sources as s}<option value={s.readingType}>{s.label} · {s.unit}</option>{/each}</select></label>
+  <label class="source-picker"><span id={`${uid}-quality-series-label`}>Izberite vrsto meritve</span><select aria-labelledby={`${uid}-quality-series-label`} value={series.readingType} onchange={event=>{selected=event.currentTarget.value;all=false;}}>{#each sources as s}<option value={s.readingType}>{s.label} · {s.unit}</option>{/each}</select></label>
   <div class="quality-summary"><div><span>Uporabni intervali</span><strong>{series.analysis.coverage.usableIntervals}<small>od {series.analysis.coverage.expectedIntervals} · {metricLabel(series.analysis.coverage.usablePercent,2)} %</small></strong></div><div><span>Manjkajoči intervali</span><strong>{series.analysis.coverage.missingIntervals}<small>brez prejetega odčitka</small></strong></div><div><span>Prave ničelne vrednosti</span><strong>{series.zeroIntervals}<small>vključene med uporabne</small></strong></div></div>
   <p class="status">{series.analysis.coverage.status==='complete'?'Vsi pričakovani intervali so uporabni.':series.analysis.coverage.status==='empty'?'Za izbrano vrsto v tem obdobju ni uporabnih meritev.':'Del meritev manjka ali ni uporaben za izračun.'} {#if series.analysis.coverage.annotatedIntervals>0}Vključenih je {series.analysis.coverage.annotatedIntervals} intervalov z oznako kakovosti. Pomen oznak še ni potrjen; oznaka sama ne pomeni napake.{/if}</p>
   <dl class="timestamps"><dt>Zadnja meritev v celotni zgodovini</dt><dd>{dateTime(latest)}</dd><dt>Zadnji uporabni interval v izboru</dt><dd>{dateTime(series.lastUsableIntervalEndUtc)}</dd><dt>Zadnji prejeti interval v izboru</dt><dd>{dateTime(series.lastReceivedIntervalEndUtc)}</dd></dl>
   <p class="hint">Časi pomenijo konec 15-minutnega intervala. Zadnji zapis ni čas zadnjega uvoza ali dokaz spremljanja v živo.</p>
   <div class="counts"><span>Prejeti intervali <strong>{series.analysis.coverage.receivedIntervals}</strong></span><span>Podvojeni intervali <strong>{series.analysis.coverage.duplicateIntervals}</strong></span><span>Neveljavni zapisi <strong>{series.analysis.coverage.invalidReadings}</strong></span><span>Uporabni z oznako <strong>{series.analysis.coverage.annotatedIntervals}</strong></span></div>
-  <label class="range-picker"><span id="quality-range-label">Kaj želite preveriti?</span><select aria-labelledby="quality-range-label" bind:value={category} onchange={()=>all=false}>{#each Object.entries(names) as [key,label]}<option value={key}>{label} ({series[key as keyof typeof names].intervalCount})</option>{/each}</select></label>
+  <label class="range-picker"><span id={`${uid}-quality-range-label`}>Kaj želite preveriti?</span><select aria-labelledby={`${uid}-quality-range-label`} bind:value={category} onchange={()=>all=false}>{#each Object.entries(names) as [key,label]}<option value={key}>{label} ({series[key as keyof typeof names].intervalCount})</option>{/each}</select></label>
   {#if group}
    <p class="hint">{group.intervalCount} intervalov · {group.totalRanges} zaporednih obdobij. Sosednji intervali iste vrste so združeni.{#if group.items.length} Na ožjem zaslonu lahko tabelo pomaknete vodoravno.{/if}{#if group.truncated} Prikazanih je prvih {report.rangeLimit} obdobij. Za ostala izberite krajše glavno obdobje.{/if}</p>
    {#if group.items.length}<div class="scroll" role="region" aria-label="Obdobja kakovosti meritev"><table><thead><tr><th>Začetek obdobja</th><th>Konec obdobja</th><th>Intervali</th><th>Trajanje (h)</th></tr></thead><tbody>{#each ranges??[] as r}<tr><td><time datetime={r.startUtc}>{fullTime(r.startUtc)}</time></td><td><time datetime={r.endUtc}>{fullTime(r.endUtc)}</time></td><td>{r.intervals}</td><td>{metricLabel(String(r.intervals/4),2)}</td></tr>{/each}</tbody></table></div>{#if group.items.length>12}<Button variant="ghost" onclick={()=>all=!all}>{all?'Prikaži manj':`Prikaži vseh ${group.items.length} obdobij`}</Button>{/if}

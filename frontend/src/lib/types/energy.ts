@@ -115,10 +115,13 @@ export interface TypicalProfile {
 }
 
 export interface DurationPoint {powerKw:string;atOrAboveIntervals:number;hours:string;percent:string;}
+export interface PeakInterval {startUtc:string;endUtc:string;energyKwh:string;powerKw:string;annotated:boolean;}
+export interface ThresholdRun {startUtc:string;endUtc:string;intervals:number;hours:string;energyKwh:string;maximumPowerKw:string;peakIntervalEndUtc:string;annotatedIntervals:number;}
 export interface DurationCurve {
- meter:Meter;from:string;to:string;timezone:'Europe/Ljubljana';intervalMinutes:15;startUtc:string;endUtc:string;valueBasis:'usableIntervals';
+ meter:Meter;from:string;to:string;timezone:'Europe/Ljubljana';intervalMinutes:15;timestampMeaning:'intervalEnd';startUtc:string;endUtc:string;valueBasis:'usableIntervals';
  series:{direction:'import'|'export';analysis:SeriesAnalysis;sourceLevelCount:number;sampled:boolean;points:DurationPoint[];
- threshold:{powerKw:string;aboveIntervals:number;aboveHours:string|null;abovePercent:string|null};}[];
+ threshold:{powerKw:string;aboveIntervals:number;aboveHours:string|null;abovePercent:string|null;energyKwh:string|null;runs:{limit:50;total:number;truncated:boolean;longest:ThresholdRun|null;items:ThresholdRun[]}};
+ peaks:{limit:20;truncated:boolean;maximumOccurrences:number;items:PeakInterval[]};}[];
 }
 
 export interface SeasonalResult {
@@ -171,3 +174,47 @@ export interface NightReport {
  summary:{import:NightValue;export:NightValue;wholeNights:number;partialNights:number;nonexistentWindows:number;baseline:NightBaseline;};
  nights:NightResult[];
 }
+
+export interface PatternReference {
+ sampleDays:number;dates:string[];annotatedIntervals:number;medianPowerKw:string|null;
+ lowerQuartileKw:string|null;upperQuartileKw:string|null;lowerFenceKw:string|null;upperFenceKw:string|null;minimumDeviationKw:string|null;
+}
+export type PatternStatus='above'|'below'|'withinRange'|'compared'|'incompleteCurrent'|'insufficientHistory'|'nonexistentHour';
+export interface PatternValue {
+ expectedIntervals:number;usableIntervals:number;annotatedIntervals:number;invalidReadings:number;energyKwh:string|null;averagePowerKw:string|null;
+ referenceSampleDays:number;referenceEnergyKwh:string|null;referencePowerKw:string|null;differenceKwh:string|null;differencePowerKw:string|null;
+ percentChange:string|null;percentUnavailableReason:null|'zeroBaseline';status:PatternStatus;
+}
+export interface PatternHour {hour:number;import:PatternValue;export:PatternValue;}
+export interface PatternDay {date:string;weekday:number;import:PatternValue;export:PatternValue;hours:PatternHour[];}
+export interface PatternCounts {comparableHours:number;aboveHours:number;belowHours:number;incompleteHours:number;insufficientHistoryHours:number;nonexistentHours:number;}
+export interface PatternRun {from:string;to:string;days:number;direction:'above'|'below';affectedHours:number;}
+export interface PatternGroupValue {completeDays:number;comparableDays:number;averageMeasuredKwhPerDay:string|null;averageReferenceKwhPerDay:string|null;}
+export interface PatternReport {
+ meter:Meter;from:string;to:string;timezone:'Europe/Ljubljana';intervalMinutes:15;timestampMeaning:'intervalEnd';startUtc:string;endUtc:string;
+ referenceFrom:string;referenceTo:string;referenceStartUtc:string;referenceEndUtc:string;method:'sameWeekdayHourMedianIqrV1';valueBasis:'completeLocalHours';divisionDecimalPlaces:12;
+ lookbackDays:56;minimumReferenceDays:4;fenceMultiplier:'1.5';minimumAbsoluteDeviationKw:'0.25';minimumRelativeDeviationPercent:'25';persistentMinimumDays:3;persistentMinimumHoursPerDay:3;
+ referenceProfiles:{weekday:number;hours:{hour:number;import:PatternReference;export:PatternReference;}[];}[];
+ days:PatternDay[];summary:{import:PatternCounts;export:PatternCounts;importRuns:PatternRun[];exportRuns:PatternRun[];};
+ groups:{kind:'weekday'|'weekend';selectedDays:number;import:PatternGroupValue;export:PatternGroupValue;}[];
+}
+
+export interface InsightFinding {
+ id:string;kind:import('#lib/insights.js').InsightKind;priority:'data'|'review'|'information';direction:'import'|'export';source:'quality'|'night'|'patterns'|'load';
+ evidence:{key:import('#lib/insights.js').InsightFact;value:string}[];focus:{startUtc:string;endUtc:string}|null;
+}
+export interface InsightsReport {
+ meter:Meter;from:string;to:string;timezone:'Europe/Ljubljana';intervalMinutes:15;timestampMeaning:'intervalEnd';startUtc:string;endUtc:string;referenceFrom:string;referenceTo:string;method:'evidenceRulesV1';startHour:number;endHour:number;thresholdKw:string;
+ series:{direction:'import'|'export';analysis:SeriesAnalysis}[];findings:InsightFinding[];
+}
+
+export interface ReportSeries {
+ energyKwh:string|null;averagePowerKw:string|null;maximumPowerKw:string|null;peakIntervalEndUtc:string|null;
+ expectedIntervals:number;receivedIntervals:number;usableIntervals:number;missingIntervals:number;duplicateIntervals:number;invalidReadings:number;annotatedIntervals:number;coveragePercent:string;complete:boolean;
+}
+export interface ReportSummary {import:ReportSeries;export:ReportSeries;matchedIntervals:number;netImportKwh:string|null;}
+export interface ReportRow {label:string;from:string;to:string;startUtc:string;endUtc:string;calendarPartial:boolean;summary:ReportSummary;}
+export interface EnergyReport {
+ meter:Meter;from:string;to:string;grouping:'month'|'year';timezone:'Europe/Ljubljana';intervalMinutes:15;timestampMeaning:'intervalEnd';startUtc:string;endUtc:string;generatedAtUtc:string;expiresAtUtc:string;method:'energyReportV1';summary:ReportSummary;rows:ReportRow[];
+}
+export interface SignedReport {report:EnergyReport;signature:string;}

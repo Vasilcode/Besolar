@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {ApiError,getPatternReport} from '../src/lib/api/client.ts';
+import {seasonRange} from '../src/lib/charts/season-comparison.ts';
+const json=(v:unknown):typeof fetch=>async()=>new Response(JSON.stringify(v));
+function fixture(emptyHistory=false,emptyCurrent=false){
+ const reference=(weekday:number)=>({sampleDays:emptyHistory?0:8,dates:emptyHistory?[]:Array.from({length:56},(_,i)=>new Date(Date.parse('2026-09-25')+i*86400000).toISOString().slice(0,10)).filter(d=>(new Date(d).getUTCDay()+6)%7+1===weekday),annotatedIntervals:0,medianPowerKw:emptyHistory?null:'0',lowerQuartileKw:emptyHistory?null:'0',upperQuartileKw:emptyHistory?null:'0',lowerFenceKw:emptyHistory?null:'0',upperFenceKw:emptyHistory?null:'0',minimumDeviationKw:emptyHistory?null:'0.25'});
+ const value=(day=false)=>({expectedIntervals:day?96:4,usableIntervals:emptyCurrent?0:day?96:4,annotatedIntervals:0,invalidReadings:0,energyKwh:emptyCurrent?null:'0',averagePowerKw:emptyCurrent?null:'0',referenceSampleDays:emptyHistory?0:8,referenceEnergyKwh:emptyHistory?null:'0',referencePowerKw:emptyHistory?null:'0',differenceKwh:emptyHistory||emptyCurrent?null:'0',differencePowerKw:emptyHistory||emptyCurrent?null:'0',percentChange:null,percentUnavailableReason:emptyHistory||emptyCurrent?null:'zeroBaseline',status:emptyCurrent?'incompleteCurrent':emptyHistory?'insufficientHistory':day?'compared':'withinRange'});
+ const counts=()=>({comparableHours:emptyHistory||emptyCurrent?0:24,aboveHours:0,belowHours:0,incompleteHours:emptyCurrent?24:0,insufficientHistoryHours:emptyHistory&&!emptyCurrent?24:0,nonexistentHours:0});
+ const group=(selected:boolean)=>({completeDays:selected&&!emptyCurrent?1:0,comparableDays:selected&&!emptyCurrent&&!emptyHistory?1:0,averageMeasuredKwhPerDay:selected&&!emptyHistory&&!emptyCurrent?'0':null,averageReferenceKwhPerDay:selected&&!emptyHistory&&!emptyCurrent?'0':null});
+ return {meter:{id:1,name:'Demo'},from:'2026-11-20',to:'2026-11-20',timezone:'Europe/Ljubljana',intervalMinutes:15,timestampMeaning:'intervalEnd',startUtc:'2026-11-19T23:00:00Z',endUtc:'2026-11-20T23:00:00Z',referenceFrom:'2026-09-25',referenceTo:'2026-11-19',referenceStartUtc:'2026-09-24T22:00:00Z',referenceEndUtc:'2026-11-19T23:00:00Z',method:'sameWeekdayHourMedianIqrV1',valueBasis:'completeLocalHours',divisionDecimalPlaces:12,lookbackDays:56,minimumReferenceDays:4,fenceMultiplier:'1.5',minimumAbsoluteDeviationKw:'0.25',minimumRelativeDeviationPercent:'25',persistentMinimumDays:3,persistentMinimumHoursPerDay:3,
+  referenceProfiles:Array.from({length:7},(_,i)=>({weekday:i+1,hours:Array.from({length:24},(_,hour)=>({hour,import:reference(i+1),export:reference(i+1)}))})),days:[{date:'2026-11-20',weekday:5,import:value(true),export:value(true),hours:Array.from({length:24},(_,hour)=>({hour,import:value(),export:value()}))}],summary:{import:counts(),export:counts(),importRuns:[],exportRuns:[]},groups:[{kind:'weekday',selectedDays:1,import:group(true),export:group(true)},{kind:'weekend',selectedDays:0,import:group(false),export:group(false)}]};
+}
+test('history preserves zero references, unavailable percentages, incomplete hours and insufficient history',async()=>{
+ for(const a of [false,true])for(const b of [false,true]){const d=fixture(a,b);const f:typeof fetch=async path=>{assert.equal(path,'/api/meters/1/patterns?from=2026-11-20&to=2026-11-20');return new Response(JSON.stringify(d));};assert.deepEqual(await getPatternReport(1,d.from,d.to,f),d);}
+});
+test('history rejects self-reference, duplicate historical days, wrong weekdays, methods and coverage',async()=>{
+ const mutations=[(d:ReturnType<typeof fixture>)=>{d.referenceTo=d.from;},(d:ReturnType<typeof fixture>)=>{d.referenceProfiles[0].hours[0].import.dates[1]=d.referenceProfiles[0].hours[0].import.dates[0];},(d:ReturnType<typeof fixture>)=>{d.referenceProfiles[0].weekday=2;},(d:ReturnType<typeof fixture>)=>{d.minimumReferenceDays=2;},(d:ReturnType<typeof fixture>)=>{d.days[0].hours[0].import.usableIntervals=5;},(d:ReturnType<typeof fixture>)=>{d.days[0].import.expectedIntervals=100;},(d:ReturnType<typeof fixture>)=>{d.summary.import.comparableHours=23;},(d:ReturnType<typeof fixture>)=>{d.days[0].hours[0].import.percentChange='0';},(d:ReturnType<typeof fixture>)=>{d.days[0].hours[0].import.status='compared';}];
+ for(const mutate of mutations){const d=fixture();mutate(d);await assert.rejects(getPatternReport(1,d.from,d.to,json(d)),ApiError);}
+ const d=fixture(true);d.days[0].hours[0].import.referencePowerKw='0';await assert.rejects(getPatternReport(1,d.from,d.to,json(d)),ApiError);
+});
+test('history validates the 31-day limit and calendar values before requesting data',async()=>{
+ let called=false;const f:typeof fetch=async()=>{called=true;return new Response();};
+ for(const [a,b] of [['2026-02-30','2026-03-01'],['2026-11-20','2026-11-19'],['2026-01-01','2026-02-01']])await assert.rejects(getPatternReport(1,a,b,f),ApiError);assert.equal(called,false);
+});
+test('season comparison selects full matching seasons and preserves leap winters',()=>{
+ assert.deepEqual(seasonRange(2026,'spring'),{from:'2026-03-01',to:'2026-05-31'});assert.deepEqual(seasonRange(2026,'summer'),{from:'2026-06-01',to:'2026-08-31'});assert.deepEqual(seasonRange(2026,'autumn'),{from:'2026-09-01',to:'2026-11-30'});assert.deepEqual(seasonRange(2024,'winter'),{from:'2023-12-01',to:'2024-02-29'});assert.deepEqual(seasonRange(2025,'winter'),{from:'2024-12-01',to:'2025-02-28'});assert.throws(()=>seasonRange(1000,'winter'));assert.throws(()=>seasonRange(2026.5,'spring'));
+});

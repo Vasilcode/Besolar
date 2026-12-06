@@ -762,6 +762,7 @@ pub struct DurationResponse {
     to: String,
     timezone: &'static str,
     interval_minutes: u16,
+    timestamp_meaning: &'static str,
     start_utc: String,
     end_utc: String,
     value_basis: &'static str,
@@ -780,30 +781,14 @@ pub async fn duration_curve(
         )
     })?;
     let period = periods::date_range(&q.from, &q.to).map_err(period_error)?;
-    let parts: Vec<_> = q.threshold_kw.split('.').collect();
-    if parts.is_empty()
-        || parts.len() > 2
-        || parts[0].is_empty()
-        || parts[0].len() > 22
-        || parts
-            .iter()
-            .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
-        || parts.get(1).is_some_and(|p| p.len() > 20)
-    {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "Prag mora biti nenegativno decimalno število v kW.",
-        ));
-    }
-    let threshold = q
-        .threshold_kw
-        .parse::<BigDecimal>()
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "Prag ni veljaven."))?;
+    let threshold = parse_threshold(&q.threshold_kw)?;
     let meter = meter(&pool, id).await?;
     let w = window(&period)?;
     let mut totals = [
-        backend::duration::DurationAccumulator::new(w).map_err(|_| calculation_error())?,
-        backend::duration::DurationAccumulator::new(w).map_err(|_| calculation_error())?,
+        backend::duration::DurationAccumulator::new(w, threshold.clone())
+            .map_err(|_| calculation_error())?,
+        backend::duration::DurationAccumulator::new(w, threshold.clone())
+            .map_err(|_| calculation_error())?,
     ];
     let mut start = period.start;
     let mut state = BucketState::new(&Period {
@@ -861,16 +846,13 @@ pub async fn duration_curve(
         to: q.to,
         timezone: "Europe/Ljubljana",
         interval_minutes: 15,
+        timestamp_meaning: "intervalEnd",
         start_utc: iso(period.start),
         end_utc: iso(period.end),
         value_basis: "usableIntervals",
         series: vec![
-            import
-                .finish("import", &threshold)
-                .map_err(|_| calculation_error())?,
-            export
-                .finish("export", &threshold)
-                .map_err(|_| calculation_error())?,
+            import.finish("import").map_err(|_| calculation_error())?,
+            export.finish("export").map_err(|_| calculation_error())?,
         ],
     }))
 }
@@ -1248,5 +1230,281 @@ pub async fn quality(
         end_utc: iso(period.end),
         range_limit: backend::quality::RANGE_LIMIT,
         series,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatternQuery {
+    from: String,
+    to: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatternResponse {
+    meter: Meter,
+    from: String,
+    to: String,
+    timezone: &'static str,
+    interval_minutes: u16,
+    timestamp_meaning: &'static str,
+    start_utc: String,
+    end_utc: String,
+    reference_from: String,
+    reference_to: String,
+    reference_start_utc: String,
+    reference_end_utc: String,
+    method: &'static str,
+    value_basis: &'static str,
+    division_decimal_places: u32,
+    lookback_days: u16,
+    minimum_reference_days: u8,
+    fence_multiplier: &'static str,
+    minimum_absolute_deviation_kw: &'static str,
+    minimum_relative_deviation_percent: &'static str,
+    persistent_minimum_days: u8,
+    persistent_minimum_hours_per_day: u8,
+    reference_profiles: Vec<backend::patterns::ReferenceProfile>,
+    days: Vec<backend::patterns::PatternDay>,
+    summary: backend::patterns::PatternSummary,
+    groups: Vec<backend::patterns::PatternGroup>,
+}
+pub async fn patterns(
+    State(pool): State<MySqlPool>,
+    Path(raw): Path<String>,
+    query: Result<Query<PatternQuery>, QueryRejection>,
+) -> Result<Json<PatternResponse>, ApiError> {
+    let id = parse_meter_id(&raw)?;
+    let Query(q) = query.map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "Podaj from in to brez dodatnih parametrov.",
+        )
+    })?;
+    let mut accumulator =
+        backend::patterns::PatternAccumulator::new(&q.from, &q.to).map_err(|_| {
+            error(
+                StatusCode::BAD_REQUEST,
+                "Izberi veljavno obdobje do 31 dni z veljavnimi mejami osmih predhodnih tednov.",
+            )
+        })?;
+    let meter = meter(&pool, id).await?;
+    let from_utc = accumulator.analysis_period.start;
+    let end_utc = accumulator.analysis_period.end;
+    let reference_from = accumulator.reference_from.clone();
+    let reference_to = accumulator.reference_to.clone();
+    let reference_start = accumulator.history_period.start;
+    let mut start = reference_start;
+    let mut state = BucketState::new(&Period {
+        start,
+        end: start + Duration::hours(1),
+    })?;
+    let mut rows=sqlx::query_as::<_,Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?) ORDER BY cas_utc,id")
+        .bind(id).bind(reference_start.naive_utc()).bind(end_utc.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(&pool);
+    while let Some(row) = rows.try_next().await.map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Zgodovinskih vzorcev ni mogoče prebrati.",
+        )
+    })? {
+        while row.cas_utc.and_utc() > start + Duration::hours(1) {
+            accumulator
+                .push(
+                    start,
+                    [
+                        &state.calculators[0].analysis(),
+                        &state.calculators[1].analysis(),
+                    ],
+                )
+                .map_err(|_| calculation_error())?;
+            start += Duration::hours(1);
+            state = BucketState::new(&Period {
+                start,
+                end: start + Duration::hours(1),
+            })?;
+        }
+        if let Some(i) = CODES[..2].iter().position(|code| *code == row.reading_type) {
+            state.calculators[i].observe(
+                row.cas_utc.and_utc().timestamp(),
+                &row.vrednost,
+                row.reading_qualities
+                    .as_ref()
+                    .is_some_and(|v| has_quality_flags(&v.0)),
+            );
+        }
+    }
+    while start < end_utc {
+        accumulator
+            .push(
+                start,
+                [
+                    &state.calculators[0].analysis(),
+                    &state.calculators[1].analysis(),
+                ],
+            )
+            .map_err(|_| calculation_error())?;
+        start += Duration::hours(1);
+        if start < end_utc {
+            state = BucketState::new(&Period {
+                start,
+                end: start + Duration::hours(1),
+            })?;
+        }
+    }
+    let result = accumulator.finish().map_err(|_| calculation_error())?;
+    Ok(Json(PatternResponse {
+        meter,
+        from: q.from,
+        to: q.to,
+        timezone: "Europe/Ljubljana",
+        interval_minutes: 15,
+        timestamp_meaning: "intervalEnd",
+        start_utc: iso(from_utc),
+        end_utc: iso(end_utc),
+        reference_from,
+        reference_to,
+        reference_start_utc: iso(reference_start),
+        reference_end_utc: iso(from_utc),
+        method: "sameWeekdayHourMedianIqrV1",
+        value_basis: "completeLocalHours",
+        division_decimal_places: 12,
+        lookback_days: 56,
+        minimum_reference_days: 4,
+        fence_multiplier: "1.5",
+        minimum_absolute_deviation_kw: "0.25",
+        minimum_relative_deviation_percent: "25",
+        persistent_minimum_days: 3,
+        persistent_minimum_hours_per_day: 3,
+        reference_profiles: result.references,
+        days: result.days,
+        summary: result.summary,
+        groups: result.groups,
+    }))
+}
+
+fn parse_threshold(value: &str) -> Result<BigDecimal, ApiError> {
+    let parts: Vec<_> = value.split('.').collect();
+    if parts.is_empty()
+        || parts.len() > 2
+        || parts[0].is_empty()
+        || parts[0].len() > 22
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+        || parts.get(1).is_some_and(|p| p.len() > 20)
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "Prag mora biti nenegativno decimalno število v kW.",
+        ));
+    }
+    let threshold = value
+        .parse::<BigDecimal>()
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "Prag ni veljaven."))?;
+    Ok(threshold)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InsightsQuery {
+    from: String,
+    to: String,
+    #[serde(default = "default_threshold")]
+    threshold_kw: String,
+    #[serde(default = "default_night_start")]
+    start_hour: u8,
+    #[serde(default = "default_night_end")]
+    end_hour: u8,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InsightsResponse {
+    meter: Meter,
+    from: String,
+    to: String,
+    timezone: &'static str,
+    interval_minutes: u16,
+    timestamp_meaning: &'static str,
+    start_utc: String,
+    end_utc: String,
+    reference_from: String,
+    reference_to: String,
+    method: &'static str,
+    start_hour: u8,
+    end_hour: u8,
+    threshold_kw: String,
+    #[serde(flatten)]
+    report: backend::insights::InsightReport,
+}
+pub async fn insights(
+    State(pool): State<MySqlPool>,
+    Path(raw): Path<String>,
+    query: Result<Query<InsightsQuery>, QueryRejection>,
+) -> Result<Json<InsightsResponse>, ApiError> {
+    let id = parse_meter_id(&raw)?;
+    let Query(q) = query.map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "Podaj from, to ter veljavne nastavitve analize brez dodatnih parametrov.",
+        )
+    })?;
+    let threshold = parse_threshold(&q.threshold_kw)?;
+    let normalized_threshold = threshold.normalized().to_plain_string();
+    let mut accumulator = backend::insights::InsightsAccumulator::new(
+        &q.from,
+        &q.to,
+        threshold,
+        q.start_hour,
+        q.end_hour,
+    )
+    .map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "Izberi veljavno obdobje do 31 dni, različni nočni uri 0–23 in nenegativen prag.",
+        )
+    })?;
+    let period = accumulator.analysis_period.clone();
+    let history = accumulator.history_period.clone();
+    let reference_from = accumulator.reference_from.clone();
+    let reference_to = accumulator.reference_to.clone();
+    let meter = meter(&pool, id).await?;
+    let mut rows = sqlx::query_as::<_, Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?) ORDER BY cas_utc,id")
+        .bind(id).bind(history.start.naive_utc()).bind(history.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(&pool);
+    while let Some(row) = rows.try_next().await.map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Ugotovitev ni mogoče pripraviti.",
+        )
+    })? {
+        if let Some(i) = CODES[..2].iter().position(|code| *code == row.reading_type) {
+            accumulator
+                .observe(
+                    row.cas_utc.and_utc().timestamp(),
+                    i,
+                    &row.vrednost,
+                    row.reading_qualities
+                        .as_ref()
+                        .is_some_and(|v| has_quality_flags(&v.0)),
+                )
+                .map_err(|_| calculation_error())?;
+        }
+    }
+    let report = accumulator.finish().map_err(|_| calculation_error())?;
+    Ok(Json(InsightsResponse {
+        meter,
+        from: q.from,
+        to: q.to,
+        timezone: "Europe/Ljubljana",
+        interval_minutes: 15,
+        timestamp_meaning: "intervalEnd",
+        start_utc: iso(period.start),
+        end_utc: iso(period.end),
+        reference_from,
+        reference_to,
+        method: "evidenceRulesV1",
+        start_hour: q.start_hour,
+        end_hour: q.end_hour,
+        threshold_kw: normalized_threshold,
+        report,
     }))
 }

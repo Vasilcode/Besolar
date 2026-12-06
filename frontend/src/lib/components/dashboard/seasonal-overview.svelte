@@ -10,6 +10,8 @@
  let result=$state.raw<SeasonalAnalytics|null>(null),loading=$state(false),error=$state(''),retry=$state(0);
  let selectedYear=$state(untrack(()=>to.slice(0,4))),scope=$state<'selected'|'year'>('selected'),appliedYear=$state('');
  let mode=$state<'energy'|'net'|'daily'>('energy');
+ const compareModule=()=>import('./season-year-comparison.svelte');
+ let comparisonOpen=$state(false);
  let range=$derived(scope==='year'?{from:`${Number(appliedYear)-1}-12-01`,to:`${appliedYear}-11-30`}:{from,to});
  let data=$derived(result?.seasons.map((s,index)=>{
   const i=s.summary.series.find(s=>s.quantity==='energy'&&s.direction==='import')!.analysis.available.energyKwh;
@@ -62,8 +64,10 @@
   </tbody></table></div></details>
   <p class="hint">Označene meritve ostajajo vključene; pomen oznak kakovosti še ni potrjen. Popolna pokritost pomeni prisotne uporabne intervale, ne potrjenega obračuna. Finančni pregled po potrjenih cenah in pogodbenem modelu je ločeno na voljo v zavihku Finance.</p>
  {/if}
+ <details class="year-comparison" bind:open={comparisonOpen}><summary>Primerjava istega letnega časa med leti</summary>{#if comparisonOpen}{#await compareModule()}<p class="hint">Pripravljam primerjavo …</p>{:then {default:SeasonYearComparison}}<SeasonYearComparison {meterId} year={Number(range.to.slice(0,4))}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti. Osvežite stran.</p>{/await}{/if}</details>
 </div>
 <style>
  .seasonal-overview{min-width:0}.hint{font-size:16px;line-height:1.7;color:var(--muted-foreground);margin:14px 0}.note{font-size:16px;line-height:1.7;background:var(--secondary);border-left:3px solid var(--text-accent);padding:14px 18px;margin:18px 0}form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}label{display:grid;gap:7px;font-size:16px;color:var(--muted-foreground)}input{max-width:100%;width:140px;min-height:44px;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:var(--radius);padding:9px 12px}form :global(button){min-height:44px}h3{font-size:16px;font-weight:550;margin:24px 0 16px}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs button{font-size:16px;color:var(--muted-foreground);padding:10px 12px;min-height:44px;cursor:pointer;border-bottom:2px solid transparent}.tabs .chosen{border-color:var(--text-accent);color:var(--foreground)}.legend{display:flex;gap:24px;flex-wrap:wrap;margin:20px 0;font-size:16px}.legend span{display:flex;align-items:center;gap:8px}.legend i{width:16px;height:4px;background:var(--data-import)}.legend .export{background:var(--data-export)}.legend small{margin-left:auto;color:var(--muted-foreground)}.chart-scroll,.scroll{max-width:100%;overflow-x:auto}.chart{width:100%;min-width:600px}.chart :global(.lc-axis text){fill:var(--muted-foreground);font-family:'Geist Variable',sans-serif;stroke:none;stroke-width:0;font-variant-numeric:tabular-nums}table{width:100%;border-collapse:collapse;font-size:16px;font-variant-numeric:tabular-nums}th,td{text-align:right;white-space:nowrap;padding:14px 12px;border-bottom:1px solid var(--border)}th{font-weight:500}th:first-child{text-align:left}td small,th small{display:block;color:var(--muted-foreground);font-size:14px;font-weight:400;white-space:normal}
 .season-table{margin-top:24px;border-top:1px solid var(--border)}.season-table>summary{cursor:pointer;min-height:44px;padding:14px 0;font-size:16px}
+.year-comparison{margin-top:32px}.year-comparison>summary{cursor:pointer;min-height:48px;padding-block:14px;font-size:18px;font-weight:550}
 </style>

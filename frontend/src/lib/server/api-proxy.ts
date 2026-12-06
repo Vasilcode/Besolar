@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { readLimitedBody, requestDigest, signBackendRequest, verifyBackendResponse } from './integrity.js';
+import { readLimitedBody, requestDigest, signBackendRequest, verifyBackendResponse } from './integrity.ts';
 
 const getAuth = new Set(['auth/get-session']);
 const postAuth = new Set(['auth/sign-up/email', 'auth/sign-in/email', 'auth/sign-out']);
@@ -9,8 +9,8 @@ export async function proxyApi(request: Request, path: string, options: {
 }): Promise<Response> {
 	const auth = path.startsWith('auth/');
 	const allowed = request.method === 'GET'
-		? ['health', 'meters'].includes(path) || /^meters\/[1-9]\d*\/(?:measurements|availability|analytics|comparison|profile|duration|seasons|quality|night)$/.test(path) || getAuth.has(path)
-		: request.method === 'POST' && (postAuth.has(path) || /^meters\/[1-9]\d*\/(?:finance|finance-report)$/.test(path));
+		? ['health', 'meters'].includes(path) || /^meters\/[1-9]\d*\/(?:measurements|availability|analytics|comparison|profile|duration|seasons|quality|night|patterns|insights|report|interval-export)$/.test(path) || getAuth.has(path)
+		: request.method === 'POST' && (postAuth.has(path) || /^meters\/[1-9]\d*\/(?:finance|finance-report|report-export)$/.test(path));
 	if (!allowed) return Response.json({ error: 'Neznana API pot.' }, { status: 404 });
 	const url = new URL(request.url);
 	if (request.method === 'POST') {
@@ -49,7 +49,17 @@ export async function proxyApi(request: Request, path: string, options: {
 			signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]), cache: 'no-store', redirect: 'error'
 		});
 		const body = await verifyBackendResponse(response, context);
-		const resultHeaders = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+		let contentType='application/json',filename='';
+        if(response.ok&&/^meters\/[1-9]\d*\/interval-export$/.test(path)) {contentType='text/csv; charset=utf-8';filename=`elektrarna-${path.split('/')[1]}-meritve.csv`;}
+        if(response.ok&&/^meters\/[1-9]\d*\/report-export$/.test(path)) {
+            const format=(JSON.parse(input.toString('utf8')) as {format?:string}).format;
+            if(!['csv','xlsx','pdf'].includes(format??''))throw new Error('Neveljaven izvoz.');
+            if(format==='pdf'&&!body.subarray(0,5).equals(Buffer.from('%PDF-'))||format==='xlsx'&&!body.subarray(0,2).equals(Buffer.from('PK')))throw new Error('Neveljavna datoteka.');
+            contentType=format==='pdf'?'application/pdf':format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv; charset=utf-8';
+            filename=`elektrarna-${path.split('/')[1]}-porocilo.${format}`;
+        }
+        const resultHeaders = new Headers({ 'Content-Type': contentType, 'Cache-Control': 'no-store', 'X-Content-Type-Options':'nosniff' });
+        if(filename)resultHeaders.set('Content-Disposition',`attachment; filename="${filename}"`);
 		if (auth) {
 			for (const cookie of response.headers.getSetCookie()) resultHeaders.append('set-cookie', cookie);
 			const retry = response.headers.get('retry-after');

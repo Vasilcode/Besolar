@@ -103,3 +103,8 @@ V poročilu `rawValueSum` pomeni diagnostično vsoto števil. Pri moči sama po 
 - Lokalni koncept in arhivna dokumentacija sta kontekst projekta; stare navedbe natančnih prihrankov ali alarmov se ne štejejo za potrjene računske lastnosti.
 
 Odsek 1 daje preverjeno osnovo za intervale, enote in čas. Pred potrjenim filtriranjem označenih meritev potrebujemo še aktualni ponudnikov šifrant kakovosti; pred razširitvijo registrov pa tudi njihov aktualni katalog. Do takrat ta del ostane izrecno nepotrjen.
+
+
+## Dopolnitev po odseku 9.1-G
+
+Preverjanje 6. 12. 2026 uskladi popolnost razlike med vsemi pregledi: vsi pričakovani skupni uporabni intervali niso dovolj, če ima katera od smeri še neveljavne zapise. Tak primer ostane nepopoln, delni rezultat na uporabnih skupnih intervalih pa je še vedno na voljo. Izvorni dnevni odgovor in CSV ohranita izločene zapise, graf jih ne riše. Zapis zunaj mreže nima izmišljenega začetka intervala. Podrobnosti, ponovljivi kontrolni primeri in rezultati so v [analytics-validation.md](analytics-validation.md). Pomen časovnih značk, enot in neklasificiranih oznak ostaja nespremenjen.

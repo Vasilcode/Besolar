@@ -22,6 +22,18 @@ impl SigningKey {
         Ok(Self(key))
     }
 
+    pub(crate) fn sign_report(&self, body: &[u8]) -> String {
+        self.sign("elektrarna-report-v1\n", body)
+    }
+    pub(crate) fn verify_report(&self, body: &[u8], signature: &str) -> bool {
+        let Ok(bytes) = hex::decode(signature) else {
+            return false;
+        };
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).expect("32-byte HMAC key");
+        mac.update(b"elektrarna-report-v1\n");
+        mac.update(body);
+        mac.verify_slice(&bytes).is_ok()
+    }
     fn sign(&self, prefix: &str, body: &[u8]) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).expect("32-byte HMAC key");
         mac.update(prefix.as_bytes());
@@ -159,6 +171,20 @@ mod tests {
             hex::decode("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")
                 .unwrap();
         assert!(mac.verify_slice(&expected).is_ok());
+    }
+
+    #[test]
+    fn report_signature_is_bound_to_exact_snapshot_and_domain() {
+        let key = SigningKey::from_hex(&"0b".repeat(32)).unwrap();
+        let body = br#"{"meter":1,"energy":"1.00000000000000000001"}"#;
+        let signature = key.sign_report(body);
+        assert!(key.verify_report(body, &signature));
+        assert!(!key.verify_report(
+            br#"{"meter":4,"energy":"1.00000000000000000001"}"#,
+            &signature
+        ));
+        assert!(!key.verify_report(body, &key.sign("other-domain\n", body)));
+        assert!(!key.verify_report(body, "invalid"));
     }
 
     #[test]

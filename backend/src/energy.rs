@@ -757,9 +757,11 @@ struct BalanceSums {
     clean_export: BigDecimal,
     count: usize,
     clean_count: usize,
+    invalid_readings: usize,
 }
 impl BalanceSums {
     fn add(&mut self, import: &SeriesCalculator, export: &SeriesCalculator) {
+        self.invalid_readings += import.invalid_readings + export.invalid_readings;
         for (end, value, annotated) in import.usable() {
             if let Some(sample) = export.readings.get(&end)
                 && let Some(other) = &sample.value
@@ -780,7 +782,7 @@ impl BalanceSums {
             value_basis: "matchedIntervals",
             expected_intervals: expected,
             matched_intervals: self.count,
-            complete: self.count == expected,
+            complete: self.count == expected && self.invalid_readings == 0,
             annotated_intervals: self.count - self.clean_count,
             available: balance_values(self.import, self.export, self.count),
             unannotated: balance_values(self.clean_import, self.clean_export, self.clean_count),
