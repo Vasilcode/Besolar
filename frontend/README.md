@@ -18,60 +18,17 @@ Semantične barve so določene v `src/routes/layout.css`: ozadje, besedilo, obro
 
 Oznake časa na grafu uporabljajo Geist in enako široke številke. Obroba besedila je izključena; druga vrstica prikazuje časovni zamik, da ostanejo razlike ob premiku ure razvidne.
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+## Razvoj in produkcijski zagon
 
-## Creating a project
+Vse frontend ukaze izvajamo v `frontend/` oziroma z `npm --prefix frontend`. Lokalni Vite strežnik zaženemo z `npm run dev`. Razvojni Docker zagon celotnega projekta ostaja `./dev`; frontend je na `http://localhost:5180`, Rust API na `http://localhost:3001`.
 
-If you're seeing this, you've probably already done this step. Congrats!
+`npm run build` privzeto ustvari samostojni Node strežnik v `frontend/build`. Produkcijski Docker izrecno uporabi `BUILD_TARGET=node` in ta strežnik zažene z `node build`. Vite je razvojni strežnik in orodje za gradnjo.
 
-```sh
-# create a new project
-npx sv create my-app
-```
+Za Vercel uporabimo `BUILD_TARGET=vercel npm run build`. V okolju Vercel se ta izbira vključi tudi samodejno prek `VERCEL=1`. Adapter uporablja Node 24, enako kot Docker, in ustvari `.vercel/output`. Neznana vrednost `BUILD_TARGET` prekine gradnjo z jasnim sporočilom. Izhod Vercel je izključen iz konteksta Docker gradnje.
 
-To recreate this project with the same configuration:
+Za dejanski zagon morajo biti nastavljeni `BACKEND_URL`, `API_HMAC_KEY` in pravilen javni `ORIGIN` oziroma Vercel izvor. Rust backend potrebuje enak HMAC ključ in ustrezna `AUTH_BASE_URL` ter `AUTH_TRUSTED_ORIGINS`. Skrivnosti ostanejo na strežniku. Vercel potrebuje dosegljiv Rust backend; lokalni naslov iz Docker omrežja zunaj njega ne deluje.
 
-```sh
-# recreate this project
-npx sv@1.7.1 create --template minimal --types ts --install npm frontend
-```
-
-## Adding features
-
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+Konfiguracija sledi dokumentaciji za [Node adapter](https://svelte.dev/docs/kit/adapter-node) in [Vercel adapter](https://svelte.dev/docs/kit/adapter-vercel). Gradnja sama ne objavi aplikacije.
 
 ## Toplotni zemljevid — odsek 5.1
 
@@ -258,15 +215,15 @@ Preverjanje 6. 12. 2026: **76 frontend testov in 98 Rust testov uspešnih**, dva
 
 ## Odsek 9.1-F — poročila in izvoz
 
-V dnevnem ali obdobnem pregledu v Lite/Pro odpri **Poročila in izvoz**. Komponenta in `/report` se naložita šele ob odprtju. Začetni izbor sledi glavnemu pregledu; drugačen začetek, konec in združevanje po mesecih/letih potrdi **Pripravi poročilo**. Osnutek do potrditve ne spremeni prikaza ali prenosa. Največ 1096 koledarskih dni. Delni meseci/leta in nepopolni seštevki so označeni. Prazna smer kaže odsotnost podatkov, prava ničla ostane nič. Razlika celotnega izbora zahteva popolni smeri.
+V dnevnem ali obdobjnem pregledu odprite **Poročila in izvoz**. Trenutni vmesnik ob odprtju pripravi poročilo Lite oziroma Pro prek `/report-prepare`; vsebina in nastavitve so podrobneje opisane v razdelku »Poročila Elektrarna Lite in Pro« spodaj. Osnutek do potrditve ne spremeni pripravljenega posnetka ali njegovih prenosov.
 
-**Prenesi PDF**, **Prenesi Excel** in **Prenesi CSV povzetka** uporabijo isti pripravljeni posnetek, ki velja 30 minut. Po poteku izberi **Pripravi poročilo znova**. PDF vsebuje tiskovni povzetek, vektorski graf pri več skupinah in tabele. XLSX ima liste Poročilo, Pokritost in O podatkih. CSV ima ločene vrstice `summary` in `period`; teh ravni ne seštevaj skupaj. CSV in XLSX ohranita decimalne vrednosti, spletni prikaz/PDF jih zaokrožita na največ tri mesta. XLSX zapiše zelo natančne vrednosti kot besedilo, ko jih Excelova številčna natančnost ne ohrani. Manjkajoči podatek ni ničla. Poročilo vsebuje zgodovinsko izmenjavo z omrežjem, brez novega denarnega modela.
+**Prenesi PDF**, **Prenesi Excel** in **Prenesi podatke CSV** uporabijo isti podpisani posnetek. Ob poteku izberite **Pripravi poročilo znova**. PDF in Excel vsebujeta pripadajoče grafe, ugotovitve in tabele. CSV vsebuje njihovo označeno podatkovno podlago. Nepopolnost in odsotne vrednosti ostajajo razkrite.
 
-Pod **Primerjava z drugim merilnim mestom** izberi drugo obstoječe mesto in pripravi primerjavo istega potrjenega obdobja/združevanja. Rezultata sta ločena, čas priprave vsakega je viden. Mesti se ne seštevata, fizična povezanost ni znana. Drugo poročilo lahko preneseš posebej. Sprememba glavnega mesta/obdobja ponastavi posnetek, primerjavo in prekliče nedokončane zahteve.
+Pod **Primerjava z drugim merilnim mestom** pripravite ločeno poročilo drugega mesta za isto potrjeno obdobje in nastavitve. Mesti se ne seštevata, fizična povezanost ni znana. Cenik prvega mesta se na drugo mesto ne prenese samodejno. Sprememba izbire odstrani prejšnjo primerjavo in prekliče nedokončano zahtevo.
 
-**Prenos posameznih meritev v CSV** na novo prebere največ 31 dni znotraj poročila. Privzeti izbor je njegov zadnji 31-dnevni del. Lite ponudi prevzem/oddajo, Pro še izvorno moč ali vse tri vrste. CSV vsebuje prejete zapise z ID-ji, natančnimi vrednostmi, UTC/lokalnim časom z odmikom, enotami in oznakami ter podatkom o podvojitvi, pričakovani mreži in uporabnosti. Manjkajočih odčitkov ne dopolnjuje. Pri uvozu v Excel dolge ID-je/natančne decimalke izberi kot besedilo. Omejitev 25.000 izvornih zapisov zahteva krajši izbor, nikoli tihega rezanja.
+**Prenos posameznih meritev v CSV** je ločeno novo branje izvornih zapisov za največ 31 dni, z ID-ji, natančnimi vrednostmi, UTC/lokalnimi časi, enotami in oznakami uporabnosti. Manjkajočih odčitkov ne dopolnjuje. Pri uvozu v Excel dolge ID-je/natančne decimalke izberite kot besedilo. Omejitev 25.000 izvornih zapisov zahteva krajši izbor, nikoli tihega rezanja.
 
-`getEnergyReport` preveri metodo `energyReportV1`, metapodatke, decimalne nize, koledarske/UTC meje, kakovostne števce, prazne primere in trajanje veljavnosti. Prenos pošlje izvirni podpisani posnetek; Rust preveri HMAC in potek, proxy preveri podpis dejanskih binarnih bajtov in dovoli ustrezni MIME/priponko. Brskalnik prejme datoteko brez trajne hrambe. Napaka prenosa, potek, ponovni poskus in preklic imajo jasna stanja. Nova FE knjižnica ni dodana. Rust uporablja `rust_xlsxwriter` in zasebno začasno mapo za že nameščeni Ironpress. `IRONPRESS_BIN` lahko nastavi pot do CLI, privzeto je `ironpress`; Dockerfile ga že vsebuje. Podpis celovitosti ne nadomešča prihodnjih pravic do merilnih mest.
+Osnovni `getEnergyReport` oziroma `GET /report` ostaja za združljivost podprt z prvotnim mesečnim/letnim povzetkom. Oba načina uporabljata preverjanje podpisanega posnetka, binarnega odgovora, koledarskih mej in natančnih decimalnih nizov. Izvoze izdelata Rust in Ironpress, brez nove FE knjižnice. `IRONPRESS_BIN` lahko nastavi pot do CLI. Podpis celovitosti ne nadomešča prihodnjih pravic do merilnih mest.
 
 Preverjanje 6. 12. 2026: **83 frontend testov in 108 Rust testov uspešnih**, dva obstoječa izolirana testa baze preskočena; Clippy in Svelte brez opozoril, produkcijska gradnja uspešna. Preverjeni so vsi trije prenosi, enakost z obstoječimi analizami in izvornimi odčitki, UTC/DST, natančnost/vrste celic XLSX, šumniki in prelomi PDF, nalaganje na zahtevo, Lite/Pro, primerjava, potrditev izbora, prazna obdobja, meje, napake/potek/preklic, obe temi in mobilni širini 320/390 px. To je preverjanje ob zaključku F; skupna validacija G je opisana spodaj.
 
@@ -286,3 +243,27 @@ Dnevni prikaz ne zavrne celotnega odgovora zaradi različnih zapisov ob istem č
 Popolna energijska razlika zahteva vse skupne uporabne intervale in obe izvorni smeri brez neveljavnih zapisov. Tudi pri 100 % skupni intervalni pokritosti dodatni zapis zunaj mreže ne ustvari lažne potrditve celotnega rezultata. `parseBalance` preverja skladnost s stanjem obeh smeri. Dnevni/obdobni povzetek in poročilo uporabljajo `netDifferenceExplanation`; neničelna razlika pod 0,001 kWh je razložena namesto trditve »0 kWh več«.
 
 Preverjanje 6. 12. 2026: **88 frontend in 112 Rust testov uspešnih**, dva obstoječa izolirana testa baze preskočena; Svelte/Clippy brez opozoril, oblikovanje Rust in produkcijska gradnja uspešna. Živ pregled preveri 12 obdobij na obeh mestih in 744-dnevno zgodovino. Brskalniški pregled ponovno preveri Lite/Pro, zgodovinske in sezonske primerjave, konice, ugotovitve/modalne vire, PDF/XLSX/CSV prenose, napake/ponovne poskuse/preklic/potek, oba premika ure, prazne podatke, obe temi, tipkovnico in 320/390/720 px. Povečani prikaz je emuliran s 720 CSS px in faktorjem 2; to ni formalni test skladnosti z WCAG. Nadgradnje z manjkajočimi podatki ostanejo v načrtu prihodnosti.
+
+
+## Poročila Elektrarna Lite in Pro
+
+V dnevnem ali obdobjnem pregledu odprite **Poročila in izvoz**. Vrsta poročila sledi izbranemu pogledu aplikacije. Po pripravi je prikazan seznam vključenih odsekov ter število grafov in tabel. Sprememba nastavitev ne spremeni že pripravljenega posnetka; za novo vsebino uporabite **Pripravi poročilo**.
+
+| Vsebina | Lite | Pro |
+| --- | --- | --- |
+| Prevzem, oddaja, razlika in pokritost | Da | Da |
+| Dnevni oziroma obdobni grafi, nočni pregled, zgodovinski vzorci in ugotovitve | Da | Da |
+| Največji intervali in zaporedja nad analitičnim pragom | Da | Da |
+| Izvorna moč, krivulja trajanja, toplotni zemljevid in dnevni profil | Ne | Da |
+| Letni časi, primerjava obdobij in primerjava iste sezone med leti | Ne | Da |
+| Finančni grafi in tabele | Ne | S potrjenim cenikom za isto obdobje |
+
+Povzetki, kakovost, obremenitve, dnevni profil, sezone in finance uporabljajo celotno obdobje poročila, največ 1096 dni. Nočni pregled, zgodovinski vzorci, ugotovitve in toplotni zemljevid uporabljajo izrecno navedeni izbor največ 31 dni, privzeto zadnjih 31 dni glavnega obdobja. V **Nastavitvah vsebine poročila** lahko izberete drug del, podrobni urni dan, nočno okno, analitični prag in primerjalna obdobja. Zgodovinska osnova je enaka aplikaciji; poročilo ne ugiba naprav ali vzrokov.
+
+Za finance v razdelku **Finance** najprej potrdite model, cene in izračun. Poročilo Pro lahko uporabi zadnji potrjeni cenik za enako obdobje. Nepotrjene spremembe obrazca ne prepišejo teh cen. Po spremembi obdobja ali merilnega mesta je potrebna nova potrditev. Pri primerjavi drugega merilnega mesta cenika prvega mesta ne uporabimo samodejno. Brez cenika so finance označene kot nevključene. Netiranje nima izmišljenih samostojnih mesečnih denarnih saldov.
+
+**PDF** vsebuje ugotovitve, grafe, pojasnila in tabele, z ločenimi stranmi za grafe ter ponovljenimi glavami daljših tabel. **Excel** vsebuje vse odseke, lastne grafe, toplotni zemljevid v celicah ter podlago grafov. Zelo natančne vrednosti ostanejo besedilo, ko jih Excel ne more shraniti brez izgube; ločeni številčni stolpci služijo samo geometriji grafov. **CSV** vsebuje nastavitve, pojasnila, podatke tabel in grafov z oznako vrste vrstice, odseka in prikaza. Istega podatka iz različnih prikazov ne seštevamo skupaj. Manjkajoča vrednost ostane odsotna, ničla ostane ničla.
+
+Pripravo in izvoze izvaja Rust. Vsi odseki posameznega poročila so prebrani v istem doslednem bralnem posnetku MySQL in ostanejo vezani na podpisani posnetek. Obstoječe osnovno poročilo GET ostaja podprto. Podrobni posnetki veljajo največ 30 minut in so v omejenem strežniškem pomnilniku; ponovni zagon backenda jih odstrani. Ob poteku uporabite **Pripravi poročilo znova**. Več instanc backenda v produkciji bo potrebovalo skupno shrambo teh posnetkov ali usmerjanje na isto instanco.
+
+Priprava poročila ima daljši časovni limit od običajnih meritev in omejitev ene sočasne priprave. Vercel nastavitev zato dopušča do 120 sekund za zahtevo. Izvoza se izvajata največ dva sočasno; PDF ima svoj časovni limit. To so omejitve izdelave datotek, ne omejitve izvorne baze ali meritev.

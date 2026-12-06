@@ -2,6 +2,7 @@ import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { API_HMAC_KEY, BACKEND_URL } from '$app/env/private';
 import { parseString } from 'set-cookie-parser';
 import { proxyApi } from './api-proxy.js';
+import { AuthFormError, parseAuthForm } from './auth-form.js';
 
 export interface AuthUser {
 	id: string;
@@ -37,7 +38,7 @@ async function callAuth(event: RequestEvent, endpoint: string, payload?: Record<
 	}
 	if (payload !== undefined) headers.set('content-type', 'application/json');
 	const response = await proxyApi(new Request(new URL(`/api/auth/${endpoint}`, event.url), {
-		method: payload === undefined ? 'GET' : 'POST', headers,
+		method: payload === undefined ? 'GET' : 'POST', headers, signal: event.request.signal,
 		body: payload === undefined ? undefined : JSON.stringify(payload)
 	}), `auth/${endpoint}`, { backendUrl: BACKEND_URL, key: API_HMAC_KEY, clientIp: event.getClientAddress() });
 	applyCookies(event, response);
@@ -63,14 +64,13 @@ export async function readAuthUser(event: RequestEvent): Promise<{ user: AuthUse
 
 export async function submitAuthForm(event: RequestEvent, endpoint: 'sign-in/email' | 'sign-up/email') {
 	if (event.request.headers.get('origin') !== event.url.origin) return fail(403, { message: 'Izvor zahteve ni dovoljen.', email: '', name: '' });
-	const contentType = event.request.headers.get('content-type')?.split(';')[0];
-	if (contentType !== 'application/x-www-form-urlencoded' && contentType !== 'multipart/form-data') return fail(415, { message: 'Uporabi obrazec za prijavo.', email: '', name: '' });
-	const form = await event.request.formData();
-	const text = (key: string) => typeof form.get(key) === 'string' ? String(form.get(key)) : '';
-	const email = text('email').trim();
-	const name = text('name').trim();
-	const payload: Record<string, string> = { email, password: text('password') };
-	if (endpoint === 'sign-up/email') payload.name = name;
+	let payload: Record<string, string>;
+	try { payload = await parseAuthForm(event.request, endpoint === 'sign-up/email'); }
+	catch (error) {
+		if (!(error instanceof AuthFormError)) throw error;
+		return fail(error.status, { message: error.message, email: error.email, name: error.formName });
+	}
+	const { email, name = '' } = payload;
 	const response = await callAuth(event, endpoint, payload);
 	if (response.ok) redirect(303, '/');
 	let code = '';

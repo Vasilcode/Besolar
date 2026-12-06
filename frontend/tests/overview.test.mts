@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {balanceExplanation,energyStatus,shiftCalendarDay} from '../src/lib/charts/overview.ts';
-import {dailyIntervals,intervalClock} from '../src/lib/charts/daily.ts';
+import {dailyIntervals,intervalClock,dailyReadingStates,dailySourceCsv,localDateTime} from '../src/lib/charts/daily.ts';
 import type {SeriesAnalysis,EnergyBalance} from '../src/lib/types/energy.ts';
 
 const series=(expected=96):SeriesAnalysis=>({valueBasis:'availableIntervals',qualityStatus:'unannotated',divisionDecimalPlaces:12,coverage:{expectedIntervals:expected,receivedIntervals:expected,usableIntervals:expected,missingIntervals:0,duplicateIntervals:0,invalidReadings:0,annotatedIntervals:0,unannotatedIntervals:expected,coveredSeconds:expected*900,receivedPercent:'100',usablePercent:'100',status:'complete'},available:{intervalCount:expected,energyKwh:'0',averagePowerKw:'0',maximumPowerKw:'0',peakIntervalEndUtc:'2026-11-27T23:00:00Z'},unannotated:{intervalCount:expected,energyKwh:'0',averagePowerKw:'0',maximumPowerKw:'0',peakIntervalEndUtc:'2026-11-27T23:00:00Z'}});
@@ -40,4 +40,16 @@ test('daily axes follow local four-hour marks and distinguish repeated hours wit
   const points=dailyIntervals([],a,b,15),clock=intervalClock(points,b);assert.equal(points.length,count);assert.ok(clock.ticks.map(clock.tickLabel).includes('04:00'));
   if(count===100){const repeated=clock.ticks.map(clock.tickLabel).filter(s=>s.startsWith('02:00'));assert.equal(repeated.length,2);assert.notEqual(repeated[0],repeated[1]);assert.ok(repeated.every(s=>s.includes('GMT')));}
  }
+});
+
+test('unknown measurement kinds remain uninterpreted in source tables and CSV exports',()=>{
+ const rows=[{id:'1',timestamp:'2026-11-27T00:15:00Z',value:'-2.125',hasQualityFlags:false,readingQualities:null}];
+ assert.equal(dailyReadingStates(rows,'2026-11-27T00:00:00Z','2026-11-27T01:00:00Z',15,'unknown').get('1'),'unsupported');
+ const csv=dailySourceCsv(rows,{startUtc:'2026-11-27T00:00:00Z',endUtc:'2026-11-27T01:00:00Z',intervalMinutes:15,meter:{id:1,name:'Hiša'},readingType:'new-kind',unit:null,quantity:'unknown'});
+ assert.match(csv,/"-2\.125"/);assert.match(csv,/"unsupported";"false"/);assert.doesNotMatch(csv,/"invalid"/);
+});
+
+test('full measurement timestamps distinguish both occurrences of the autumn clock hour',()=>{
+ const summer=localDateTime('2026-10-25T00:15:00Z'),winter=localDateTime('2026-10-25T01:15:00Z');
+ assert.match(summer,/02:15.*GMT\s*\+2/);assert.match(winter,/02:15.*GMT\s*\+1/);assert.notEqual(summer,winter);
 });

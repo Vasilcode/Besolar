@@ -198,6 +198,7 @@ pub async fn export_report(
             "Poročilo je poteklo. Pripravi ga znova za prenos.",
         ));
     }
+    let bundle = crate::report_bundle_api::get(&report)?;
     let permit = EXPORTS.try_acquire().map_err(|_| {
         error(
             StatusCode::TOO_MANY_REQUESTS,
@@ -214,11 +215,17 @@ pub async fn export_report(
     let result = match format {
         ExportFormat::Csv => {
             let _permit = permit;
-            backend::reports::report_csv(&report)
+            match bundle {
+                Some(bundle) => backend::report_bundle_files::csv(&report, &bundle),
+                None => backend::reports::report_csv(&report),
+            }
         }
         ExportFormat::Xlsx => tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            report_files::report_xlsx(&report)
+            match bundle {
+                Some(bundle) => backend::report_bundle_files::xlsx(&report, &bundle),
+                None => report_files::report_xlsx(&report),
+            }
         })
         .await
         .map_err(|_| {
@@ -243,7 +250,11 @@ pub async fn export_report(
             })?;
             let html = dir.path().join("report.html");
             let output = dir.path().join("report.pdf");
-            std::fs::write(&html, report_files::report_html(&report)).map_err(|_| {
+            let content = match bundle {
+                Some(bundle) => backend::report_bundle_files::html(&report, &bundle),
+                None => report_files::report_html(&report),
+            };
+            std::fs::write(&html, content).map_err(|_| {
                 error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "PDF-ja ni mogoče pripraviti.",
@@ -271,7 +282,7 @@ pub async fn export_report(
                     )
                 })?;
             let status = match tokio::time::timeout(
-                std::time::Duration::from_secs(12),
+                std::time::Duration::from_secs(45),
                 child.wait(),
             )
             .await

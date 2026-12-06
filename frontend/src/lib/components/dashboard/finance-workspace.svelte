@@ -5,7 +5,7 @@
  import type {FinanceReport,FinanceReportInput,PricePeriod} from '#lib/types/energy.js';
  import {Button} from '#lib/components/ui/button/index.js';
  import FinancialBalanceChart from './financial-balance-chart.svelte';
- let {meterId,from,to,active=true}:{meterId:number;from:string;to:string;active?:boolean}=$props();
+ let {meterId,from,to,active=true,onConfirmed}:{meterId:number;from:string;to:string;active?:boolean;onConfirmed?:(input:FinanceReportInput)=>void}=$props();
  let model=$state<''|'separateEnergy'|'periodNetting'>('');
  let periods=$state<PricePeriod[]>(untrack(()=>[{from,to,importPriceEurKwh:'',exportPriceEurKwh:''}]));
  let confirmed=$state(false),billingConfirmed=$state(false),loading=$state(false),error=$state('');
@@ -21,7 +21,7 @@
  function removePeriod(){const end=periods.at(-1)!.to;periods.pop();periods.at(-1)!.to=end;confirmed=false;}
  async function calculate(){if(!model)return;controller?.abort();const abort=new AbortController();controller=abort;loading=true;error='';const state=snapshot();
   const input:FinanceReportInput={from,to,model,priceBasis:'excludingVat',pricePeriods:periods.map(p=>({...p,importPriceEurKwh:normalize(p.importPriceEurKwh),exportPriceEurKwh:normalize(p.exportPriceEurKwh)})),pricesConfirmed:confirmed,billingPeriodConfirmed:billingConfirmed};
-  try{const d=await getFinanceReport(meterId,input,fetch,abort.signal);if(!abort.signal.aborted){result=d;saved=state;pane='summary';}}
+  try{const d=await getFinanceReport(meterId,input,fetch,abort.signal);if(!abort.signal.aborted){result=d;saved=state;pane='summary';onConfirmed?.(structuredClone(input));}}
   catch(e){if(!abort.signal.aborted)error=e instanceof Error?e.message:'Finančnega pregleda ni mogoče izračunati.';}
   finally{if(!abort.signal.aborted)loading=false;}
  }

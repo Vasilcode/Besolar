@@ -3,29 +3,10 @@ import type { DailyMeasurement } from '../types/energy.js';
 const clock = new Intl.DateTimeFormat('sl-SI', { timeZone: 'Europe/Ljubljana', hour: '2-digit', minute: '2-digit' });
 const clockWithOffset = new Intl.DateTimeFormat('sl-SI', { timeZone: 'Europe/Ljubljana', hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset' });
 const offset = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Ljubljana', timeZoneName: 'shortOffset' });
+const dateTime = new Intl.DateTimeFormat('sl-SI', { timeZone: 'Europe/Ljubljana', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset' });
 
-export function dailyPlot(measurements: DailyMeasurement[], startUtc: string, endUtc: string, intervalMinutes: number) {
-	const start = Date.parse(startUtc);
-	const end = Date.parse(endUtc);
-	let low = 0;
-	let high = 0;
-	let previous = -Infinity;
-	let group = -1;
-	const data = measurements.map((row) => {
-		const time = Date.parse(row.timestamp) - intervalMinutes * 60_000;
-		const value = Number(row.value);
-		low = Math.min(low, value);
-		high = Math.max(high, value);
-		if (time - previous > intervalMinutes * 60_000 * 1.5) group += 1;
-		previous = time;
-		return { row, time, value, group };
-	});
-	const range = high - low || 1;
-	const ticks: number[] = [];
-	for (let time = start; time < end; time += 4 * 3_600_000) ticks.push(time);
-	ticks.push(end);
-	return { data, minimum: low < 0 ? low - range * 0.1 : 0,
-		maximum: high > 0 ? high + range * 0.1 : low < 0 ? 0 : 1, ticks, start, end };
+export function localDateTime(timestamp: string): string {
+	return dateTime.format(new Date(timestamp));
 }
 
 export function localTime(timestamp: string | number, withOffset = false): string {
@@ -76,13 +57,16 @@ export function dailyIntervals(measurements:DailyMeasurement[],startUtc:string,e
  });
 }
 
-export function dailyReadingStates(measurements:DailyMeasurement[],startUtc:string,endUtc:string,intervalMinutes:number) {
+export type ReadingState=IntervalPoint['reason']|'offGrid'|'unsupported';
+
+export function dailyReadingStates(measurements:DailyMeasurement[],startUtc:string,endUtc:string,intervalMinutes:number,quantity:'energy'|'power'|'unknown'='energy'):Map<string,ReadingState> {
+ if(quantity==='unknown')return new Map(measurements.map(row=>[row.id,'unsupported']));
  const points=new Map(dailyIntervals(measurements,startUtc,endUtc,intervalMinutes).map(point=>[point.end,point.reason]));
  return new Map(measurements.map(row=>[row.id,points.get(Date.parse(row.timestamp))??'offGrid']));
 }
 
-export function dailySourceCsv(measurements:DailyMeasurement[],context:{startUtc:string;endUtc:string;intervalMinutes:number;meter:{id:number;name:string};readingType:string;unit:string|null}):string {
- const states=dailyReadingStates(measurements,context.startUtc,context.endUtc,context.intervalMinutes);
+export function dailySourceCsv(measurements:DailyMeasurement[],context:{startUtc:string;endUtc:string;intervalMinutes:number;meter:{id:number;name:string};readingType:string;unit:string|null;quantity?:'energy'|'power'|'unknown'}):string {
+ const states=dailyReadingStates(measurements,context.startUtc,context.endUtc,context.intervalMinutes,context.quantity);
  const cell=(value:string,text=true)=>`"${(text&&/^[\s\u0000-\u001f]*[=+@-]/u.test(value)?`'${value}`:value).replaceAll('"','""')}"`;
  const header=['merilno_mesto','interval_od_utc','interval_do_utc','interval_ljubljana','vrsta_meritve','enota','vrednost','ima_oznake_kakovosti','oznake_kakovosti','zapis_id','merilno_mesto_id','stanje_intervala','uporaben_interval'];
  const rows=measurements.map(row=>{

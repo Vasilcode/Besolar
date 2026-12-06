@@ -10,7 +10,7 @@ pub fn escape_html(v: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
 }
-fn number(v: Option<&str>) -> String {
+pub(crate) fn number(v: Option<&str>) -> String {
     v.and_then(|s| BigDecimal::from_str(s).ok())
         .map(|n| {
             n.with_scale_round(3, RoundingMode::HalfEven)
@@ -185,7 +185,7 @@ pub fn report_html(r: &ReportData) -> String {
     out += "<p class='small'>Prikaz je zaokrožen na največ tri decimalna mesta. CSV in Excel ohranita natančne vrednosti. Časovna značka pomeni konec 15-minutnega intervala; izračun uporablja UTC. Poročilo ne vključuje denarnega obračuna ali napovedi.</p></body></html>";
     out
 }
-fn exact_excel(v: &str) -> Option<f64> {
+pub(crate) fn exact_excel(v: &str) -> Option<f64> {
     let n = BigDecimal::from_str(v).ok()?;
     let normalized = n.normalized().to_plain_string();
     let significant = normalized
@@ -197,7 +197,7 @@ fn exact_excel(v: &str) -> Option<f64> {
     (significant <= 15 && f.is_finite() && BigDecimal::from_str(&f.to_string()).ok()? == n)
         .then_some(f)
 }
-fn write_value(
+pub(crate) fn write_value(
     sheet: &mut Worksheet,
     row: u32,
     col: u16,
@@ -215,7 +215,7 @@ fn write_value(
     }
     Ok(())
 }
-fn write_date(
+pub(crate) fn write_date(
     sheet: &mut Worksheet,
     row: u32,
     col: u16,
@@ -238,6 +238,9 @@ fn write_date(
     Ok(())
 }
 pub fn report_xlsx(r: &ReportData) -> Result<Vec<u8>, XlsxError> {
+    report_workbook(r)?.save_to_buffer()
+}
+pub(crate) fn report_workbook(r: &ReportData) -> Result<Workbook, XlsxError> {
     let mut book = Workbook::new();
     let sheet = book.add_worksheet();
     sheet.set_name("Poročilo")?;
@@ -474,7 +477,7 @@ pub fn report_xlsx(r: &ReportData) -> Result<Vec<u8>, XlsxError> {
         "Združevanje: po letih."
     };
     notes.write_string_with_format(9, 0, grouping, &base)?;
-    book.save_to_buffer()
+    Ok(book)
 }
 
 #[cfg(test)]

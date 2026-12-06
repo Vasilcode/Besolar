@@ -26,7 +26,7 @@
  }
 </script>
 <div class="season-year-comparison">
- <p class="hint">Primerjajte isti koledarski letni čas med dvema letoma. Zima leta 2026 pomeni december 2025–februar 2026. Povprečje kWh/dan pomaga pri različno dolgih sezonah.</p>
+ <p class="hint">Primerjajte isti koledarski letni čas med dvema letoma. Zima pripada letu, v katerem se konča: začne se decembra prejšnjega leta. Povprečje kWh/dan pomaga pri različno dolgih sezonah.</p>
  <form onsubmit={e=>{e.preventDefault();void compare();}}><label><span id="season-year-kind-label">Letni čas</span><select aria-labelledby="season-year-kind-label" bind:value={kind}>{#each Object.entries(names) as [key,label]}<option value={key}>{label}</option>{/each}</select></label><label>Izbrano leto<input type="text" inputmode="numeric" pattern={'[0-9]{4}'} required bind:value={currentYear}/></label><label>Primerjalno leto<input type="text" inputmode="numeric" pattern={'[0-9]{4}'} required bind:value={previousYear}/></label><Button type="submit" disabled={loading}>Primerjaj isti letni čas</Button></form>
  <div aria-live="polite">{#if loading}<p class="hint">Primerjam letna časa …</p>{:else if error}<p class="note" role="alert">{error}</p>{/if}</div>
  {#if dirty}<p class="hint">Izbira je spremenjena. Za nove rezultate potrdite primerjavo; spodaj ostaja prejšnji rezultat.</p>{/if}

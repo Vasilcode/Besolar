@@ -1382,7 +1382,7 @@ pub async fn patterns(
     }))
 }
 
-fn parse_threshold(value: &str) -> Result<BigDecimal, ApiError> {
+pub(crate) fn parse_threshold(value: &str) -> Result<BigDecimal, ApiError> {
     let parts: Vec<_> = value.split('.').collect();
     if parts.is_empty()
         || parts.len() > 2

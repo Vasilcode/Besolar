@@ -10,6 +10,7 @@ mod measurements;
 mod migrations;
 mod models;
 mod report_api;
+mod report_bundle_api;
 
 use axum::{
     Extension, Router, middleware,
@@ -63,6 +64,10 @@ async fn main() -> std::io::Result<()> {
         .route("/api/meters/{id}/patterns", get(analytics::patterns))
         .route("/api/meters/{id}/insights", get(analytics::insights))
         .route("/api/meters/{id}/report", get(report_api::report))
+        .route(
+            "/api/meters/{id}/report-prepare",
+            post(report_bundle_api::prepare),
+        )
         .route(
             "/api/meters/{id}/report-export",
             post(report_api::export_report),

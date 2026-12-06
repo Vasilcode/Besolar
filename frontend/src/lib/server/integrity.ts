@@ -37,6 +37,8 @@ export function signBackendRequest(context: SignedResponseContext, timestamp: st
 		.update(`besolar-request-v2\n${context.method}\n${context.path}\n${context.nonce}\n${timestamp}\n${context.requestDigest}\n`).digest('hex');
 }
 
+export class BodyLimitError extends Error {}
+
 export async function readLimitedBody(response: Response | Request, maximum: number): Promise<Buffer> {
 	const reader = response.body?.getReader();
 	const chunks: Uint8Array[] = [];
@@ -49,7 +51,7 @@ export async function readLimitedBody(response: Response | Request, maximum: num
 				size += chunk.value.byteLength;
 				if (size > maximum) {
 					if (response instanceof Response) await reader.cancel();
-					throw new Error('Odgovor je prevelik.');
+					throw new BodyLimitError('Vsebina je prevelika.');
 				}
 				chunks.push(chunk.value);
 			}

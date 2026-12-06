@@ -10,7 +10,7 @@ export async function proxyApi(request: Request, path: string, options: {
 	const auth = path.startsWith('auth/');
 	const allowed = request.method === 'GET'
 		? ['health', 'meters'].includes(path) || /^meters\/[1-9]\d*\/(?:measurements|availability|analytics|comparison|profile|duration|seasons|quality|night|patterns|insights|report|interval-export)$/.test(path) || getAuth.has(path)
-		: request.method === 'POST' && (postAuth.has(path) || /^meters\/[1-9]\d*\/(?:finance|finance-report|report-export)$/.test(path));
+		: request.method === 'POST' && (postAuth.has(path) || /^meters\/[1-9]\d*\/(?:finance|finance-report|report-export|report-prepare)$/.test(path));
 	if (!allowed) return Response.json({ error: 'Neznana API pot.' }, { status: 404 });
 	const url = new URL(request.url);
 	if (request.method === 'POST') {
@@ -46,7 +46,7 @@ export async function proxyApi(request: Request, path: string, options: {
 		}
 		const response = await (options.fetcher ?? fetch)(target, {
 			method: request.method, headers, body: request.method === 'POST' ? new Uint8Array(input) : undefined,
-			signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]), cache: 'no-store', redirect: 'error'
+			signal: AbortSignal.any([request.signal, AbortSignal.timeout(path.endsWith('/report-prepare') ? 120_000 : path.endsWith('/report-export') ? 60_000 : 15_000)]), cache: 'no-store', redirect: 'error'
 		});
 		const body = await verifyBackendResponse(response, context);
 		let contentType='application/json',filename='';

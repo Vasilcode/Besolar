@@ -27,3 +27,22 @@ test('export errors preserve actionable expiry errors and raw downloads declare 
  const d=fixture();await assert.rejects(exportEnergyReport(d as Parameters<typeof exportEnergyReport>[0],'csv',async()=>new Response(JSON.stringify({error:'Poročilo je poteklo.'}),{status:410})),/poteklo/);
  const f:typeof fetch=async(path)=>{assert.equal(path,'/api/meters/1/interval-export?from=2026-11-27&to=2026-11-27&series=energy');return new Response('\uFEFFvalue\r\n0',{headers:{'content-type':'text/csv'}});};assert.match(await(await exportIntervalCsv(1,'2026-11-27','2026-11-27','energy',f)).text(),/0$/);
 });
+
+test('view reports send explicit settings and confirmed prices without rounding and validate the edition manifest',async()=>{
+ const {prepareEnergyReport}=await import('../src/lib/api/client.ts');const base=fixture();
+ const edition={profile:'pro',bundleId:'cd'.repeat(32),analysisFrom:base.report.from,analysisTo:base.report.to,detailDate:base.report.to,settings:['Prag: 5 kW'],sections:[{title:'Dnevni pregled',charts:4,tables:1}]};
+ const d={...base,report:{...base.report,edition}};
+ const input={from:base.report.from,to:base.report.to,grouping:'month' as const,profile:'pro' as const,analysisFrom:base.report.from,analysisTo:base.report.to,detailDate:base.report.to,thresholdKw:'5.00000000000000000001',startHour:22,endHour:6};
+ const fetcher:typeof fetch=async(path,init)=>{assert.equal(path,'/api/meters/1/report-prepare');assert.equal(init?.method,'POST');assert.deepEqual(JSON.parse(String(init?.body)),input);return new Response(JSON.stringify(d));};
+ assert.deepEqual(await prepareEnergyReport(1,input,fetcher),d);
+ for(const change of [{profile:'lite'},{bundleId:'bad'},{analysisFrom:'2026-11-26'},{sections:[{title:'',charts:1,tables:0}]}]){const bad={...d,report:{...d.report,edition:{...edition,...change}}};await assert.rejects(prepareEnergyReport(1,input,json(bad)),ApiError);}
+ let called=false;const never:typeof fetch=async()=>{called=true;return new Response();};
+ for(const change of [{analysisFrom:'2026-11-26'},{thresholdKw:'-1'},{startHour:6},{profile:'lite' as const,comparisonFrom:'2026-11-01',comparisonTo:'2026-11-02'},{seasonComparison:{kind:'winter' as const,currentYear:2026,previousYear:2026}}])await assert.rejects(prepareEnergyReport(1,{...input,...change},never),ApiError);
+ assert.equal(called,false);
+});
+
+test('report finding descriptions and units stay identical to the application',async()=>{
+ const {readFile}=await import('node:fs/promises');const {insightDefinitions,insightFacts}=await import('../src/lib/insights.ts');
+ const descriptions=JSON.parse(await readFile(new URL('../../backend/assets/report-insights.sl.json',import.meta.url),'utf8'));
+ assert.deepEqual(descriptions.definitions,insightDefinitions);assert.deepEqual(descriptions.facts,insightFacts);
+});

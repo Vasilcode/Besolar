@@ -4,14 +4,14 @@
  import { getPeriodAnalytics, getPeriodComparison } from '#lib/api/client.js';
  import { metricLabel } from '#lib/charts/daily.js';
  import EnergySummary from './energy-summary.svelte';
- import type { MeterAvailability, PeriodAnalytics, AnalyticsResolution, PeriodComparison } from '#lib/types/energy.js';
- let { availability, pro=false, dataRequest=0, requestedSection='overview', onSectionChange, externalNavigation=false }: {availability:MeterAvailability;pro?:boolean;dataRequest?:number;requestedSection?:string;onSectionChange?:(key:string)=>void;externalNavigation?:boolean}=$props();
+ import type { MeterAvailability, PeriodAnalytics, AnalyticsResolution, PeriodComparison, FinanceReportInput } from '#lib/types/energy.js';
+ let { availability, pro=false, requestedSection='overview', onSectionChange, externalNavigation=false }: {availability:MeterAvailability;pro?:boolean;requestedSection?:string;onSectionChange?:(key:string)=>void;externalNavigation?:boolean}=$props();
  const financeModule=()=>import('./finance-workspace.svelte');
  const seasonsModule=()=>import('./seasonal-overview.svelte');
  const durationModule=()=>import('./duration-curve.svelte');
  const insightsModule=()=>import('./energy-insights.svelte');
  const reportsModule=()=>import('./energy-reports.svelte');
- let reportsOpen=$state(false);
+ let reportsOpen=$state(false),confirmedFinance=$state.raw<FinanceReportInput|null>(null);
  let insightsOpen=$state(false);
  let durationOpen=$state(false);
  const profileModule=()=>import('./day-profile.svelte');
@@ -22,7 +22,6 @@
  let workspace=$state('overview'),analysis=$state('heatmap'),financeVisited=$state(false);
  function selectWorkspace(key:string){workspace=key;if(key==='finance')financeVisited=true;onSectionChange?.(key);}
  $effect(()=>{const key=pro&&['analyses','finance','comparison'].includes(requestedSection)?requestedSection:requestedSection==='data'?'data':'overview';workspace=key;if(key==='finance')financeVisited=true;});
- $effect(()=>{if(dataRequest>0)workspace='data';});
  $effect(()=>{if(!pro&&!['overview','data'].includes(workspace))workspace='overview';});
  const qualityModule=()=>import('./measurement-quality.svelte');
  const nightModule=()=>import('./night-overview.svelte');
@@ -50,7 +49,7 @@
   resolution=kind==='year'?'month':'day';void load();
  }
  async function load(){
-  controller?.abort();comparisonController?.abort();comparison=null;comparisonError='';comparing=false;
+  controller?.abort();comparisonController?.abort();confirmedFinance=null;comparison=null;comparisonError='';comparing=false;
   const abort=new AbortController();controller=abort;loading=true;error='';result=null;allRows=false;
   try{
    const next=await getPeriodAnalytics(availability.meter.id,from,to,resolution,fetch,abort.signal);
@@ -109,7 +108,7 @@
    {:else if analysis==='duration'}{#await durationModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
    {:else}{#await seasonsModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}{/if}</div></section>
   {/if}
-  {#if pro&&financeVisited}<section class="panel" hidden={workspace!=='finance'} aria-label="Finančni pregled">{#await financeModule()}<p>Pripravljam finančni pregled …</p>{:then {default:FinanceWorkspace}}<FinanceWorkspace meterId={result.meter.id} from={result.from} to={result.to} active={workspace==='finance'} />{:catch}<p role="alert">Finančnega pregleda ni mogoče naložiti.</p>{/await}</section>{/if}
+  {#if pro&&financeVisited}<section class="panel" hidden={workspace!=='finance'} aria-label="Finančni pregled">{#await financeModule()}<p>Pripravljam finančni pregled …</p>{:then {default:FinanceWorkspace}}<FinanceWorkspace meterId={result.meter.id} from={result.from} to={result.to} active={workspace==='finance'} onConfirmed={input=>confirmedFinance=input} />{:catch}<p role="alert">Finančnega pregleda ni mogoče naložiti.</p>{/await}</section>{/if}
   {#if workspace==='data'}
   <section class="panel" id="readings" aria-labelledby="period-table-title">
    <h2 id="period-table-title">Podatki po časovnih skupinah</h2><Button variant="outline" onclick={()=>void openQuality()}>Pregled kakovosti</Button>
@@ -138,7 +137,7 @@
    {/if}
   </section>{/if}
   {#if workspace!=='analyses'}<details class="quality-panel" id="period-insights" bind:open={insightsOpen}><summary>Ugotovitve in naslednji koraki</summary>{#if insightsOpen}<div class="quality-content">{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</details>{/if}
-  <details class="quality-panel" id="period-reports" bind:open={reportsOpen}><summary>Poročila in izvoz</summary>{#if reportsOpen}<div class="quality-content">{#await reportsModule()}<p>Pripravljam poročila …</p>{:then {default:Reports}}<Reports {availability} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Poročil ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</details>
+  <details class="quality-panel" id="period-reports" bind:open={reportsOpen}><summary>Poročila in izvoz</summary>{#if reportsOpen}<div class="quality-content">{#await reportsModule()}<p>Pripravljam poročila …</p>{:then {default:Reports}}<Reports {availability} from={result.from} to={result.to} {pro} financeInput={confirmedFinance}/>{:catch}<p role="alert">Poročil ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</details>
   <details class="quality-panel" id="period-quality" bind:open={qualityOpen}><summary>Pokritost in kakovost podatkov</summary>{#if qualityOpen}<div class="quality-content">{#await qualityModule()}<p>Pripravljam pregled kakovosti …</p>{:then {default:MeasurementQuality}}<MeasurementQuality meterId={result.meter.id} from={result.from} to={result.to} {availability} {pro}/>{:catch}<p role="alert">Pregleda kakovosti ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</details>
   <details class="quality-panel" id="period-night" bind:open={nightOpen}><summary>Nočni odjem in osnovna obremenitev</summary>{#if nightOpen}<div class="quality-content">{#await nightModule()}<p>Pripravljam nočni pregled …</p>{:then {default:NightOverview}}<NightOverview meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Nočnega pregleda ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</details>
   {#if workspace!=='analyses'}<details class="quality-panel" id="period-patterns" bind:open={patternsOpen}><summary>Primerjava z vašo preteklostjo</summary>{#if patternsOpen}<div class="quality-content">{#await patternsModule()}<p>Pripravljam primerjavo …</p>{:then {default:HistoricalPatterns}}<HistoricalPatterns meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</details>{/if}

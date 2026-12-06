@@ -1,0 +1,269 @@
+{
+  "definitions": {
+    "noData": {
+      "source": "quality",
+      "priority": "data",
+      "keys": [
+        "missingIntervals",
+        "duplicateIntervals",
+        "invalidReadings"
+      ],
+      "title": "Za ta izbor ni uporabnih meritev",
+      "explanation": "Brez uporabnih intervalov ne določamo največje moči, odstopanj ali trajanja nad pragom.",
+      "action": "Preverite pokritost in izberite obdobje z uporabnimi meritvami."
+    },
+    "incompleteData": {
+      "source": "quality",
+      "priority": "data",
+      "keys": [
+        "missingIntervals",
+        "duplicateIntervals",
+        "invalidReadings"
+      ],
+      "title": "Podatki za izbrano smer niso popolni",
+      "explanation": "Seštevki in obremenitve veljajo za razpoložljive uporabne intervale. Vrzeli niso ničle.",
+      "action": "Najprej preverite, kateri intervali manjkajo ali niso uporabni."
+    },
+    "qualityAnnotations": {
+      "source": "quality",
+      "priority": "information",
+      "keys": [
+        "annotatedIntervals"
+      ],
+      "title": "Nekatere vključene meritve imajo oznako",
+      "explanation": "Pomen oznak kakovosti še ni potrjen. Njihova prisotnost sama ne pomeni napake; uporabne označene meritve so vključene.",
+      "action": "Odprite oznake in preverite njihovo podlago pred dodatnim sklepanjem."
+    },
+    "persistentAbove": {
+      "source": "patterns",
+      "priority": "review",
+      "keys": [
+        "comparableHours",
+        "aboveHours",
+        "belowHours",
+        "insufficientHistoryHours",
+        "incompleteHours",
+        "runDays",
+        "affectedHours"
+      ],
+      "title": "Več zaporednih dni nad zgodovinskim razponom",
+      "explanation": "V označenem nizu ima vsak popoln primerljiv dan vsaj tri ure nad razponom metode in nobene pod njim.",
+      "action": "Preglejte označene dneve in ure ter preverite, ali se je v tem času kaj spremenilo."
+    },
+    "persistentBelow": {
+      "source": "patterns",
+      "priority": "review",
+      "keys": [
+        "comparableHours",
+        "aboveHours",
+        "belowHours",
+        "insufficientHistoryHours",
+        "incompleteHours",
+        "runDays",
+        "affectedHours"
+      ],
+      "title": "Več zaporednih dni pod zgodovinskim razponom",
+      "explanation": "V označenem nizu ima vsak popoln primerljiv dan vsaj tri ure pod razponom metode in nobene nad njim.",
+      "action": "Primerjajte označene dneve s preteklostjo. Manjši odjem sam po sebi še ne dokazuje prihranka."
+    },
+    "historicalDeviation": {
+      "source": "patterns",
+      "priority": "review",
+      "keys": [
+        "comparableHours",
+        "aboveHours",
+        "belowHours",
+        "insufficientHistoryHours",
+        "incompleteHours"
+      ],
+      "title": "Nekatere ure odstopajo od vaše preteklosti",
+      "explanation": "Primerjamo iste lokalne ure istih dni tedna v osmih predhodnih tednih. Označena razlika prestane pragove metode.",
+      "action": "Preglejte odstopajoče ure. Podatki sami ne določijo naprave, navade ali vzroka."
+    },
+    "historicalWithinRange": {
+      "source": "patterns",
+      "priority": "information",
+      "keys": [
+        "comparableHours",
+        "aboveHours",
+        "belowHours",
+        "insufficientHistoryHours",
+        "incompleteHours"
+      ],
+      "title": "V primerljivih urah ni označenih odstopanj",
+      "explanation": "To velja samo za ure z zadostno zgodovinsko osnovo in popolnimi trenutnimi meritvami. To ni splošna ocena učinkovitosti.",
+      "action": "Po potrebi preverite, katere ure so bile primerljive in katere so izločene."
+    },
+    "historyUnavailable": {
+      "source": "patterns",
+      "priority": "information",
+      "keys": [
+        "comparableHours",
+        "aboveHours",
+        "belowHours",
+        "insufficientHistoryHours",
+        "incompleteHours"
+      ],
+      "title": "Za zgodovinsko primerjavo ni dovolj podlage",
+      "explanation": "Za posamezno lokalno uro in dan tedna potrebujemo vsaj štiri popolne vzorce v osmih predhodnih tednih.",
+      "action": "Preverite razpoložljivo zgodovino in pokritost posameznih ur."
+    },
+    "thresholdDuration": {
+      "source": "load",
+      "priority": "review",
+      "keys": [
+        "thresholdKw",
+        "aboveIntervals",
+        "aboveDurationHours",
+        "abovePercent",
+        "aboveEnergyKwh",
+        "runCount",
+        "longestHours"
+      ],
+      "title": "Del pokritega časa je bil nad izbranim pragom",
+      "explanation": "Prag je nastavitev analize, ne dogovorjena obračunska moč. Enakost s pragom ne šteje; vrzeli zaporedja prekinejo.",
+      "action": "Preglejte najdaljše opaženo zaporedje in preverite, ali so se takrat prekrivala opravila, ki jih poznate."
+    },
+    "measuredMaximum": {
+      "source": "load",
+      "priority": "information",
+      "keys": [
+        "maximumPowerKw",
+        "maximumOccurrences",
+        "thresholdKw"
+      ],
+      "title": "Največja izmerjena obremenitev ostaja pod pragom ali na njem",
+      "explanation": "Prikazana je največja 15-minutna povprečna moč med uporabnimi meritvami, ne trenutna konica.",
+      "action": "Odprite največje intervale, če želite preveriti njihov čas in energijo."
+    },
+    "zeroMeasurements": {
+      "source": "load",
+      "priority": "information",
+      "keys": [
+        "maximumPowerKw",
+        "maximumOccurrences",
+        "thresholdKw"
+      ],
+      "title": "V uporabnih meritvah je bila energija te smeri nič",
+      "explanation": "Prave ničle so vključene. Pri delni pokritosti ta ugotovitev ne velja za manjkajoče intervale.",
+      "action": "Preverite pokritost, preden rezultat razširite na celoten izbor."
+    },
+    "nightBaseline": {
+      "source": "night",
+      "priority": "information",
+      "keys": [
+        "baselineKw",
+        "eligibleNights",
+        "minimumNights"
+      ],
+      "title": "Ocena nizke osnovne omrežne obremenitve je na voljo",
+      "explanation": "Za vsako primerno celo noč določimo 10. percentil intervalnih moči. Ocena je mediana teh vrednosti. To ni seznam stalnih naprav ali celotna poraba hiše.",
+      "action": "Preglejte cele noči in njihove nizke ravni odjema. Iz ocene ne sklepamo na nepotrebno porabo."
+    },
+    "nightBaselineUnavailable": {
+      "source": "night",
+      "priority": "information",
+      "keys": [
+        "eligibleNights",
+        "minimumNights"
+      ],
+      "title": "Za oceno osnovne obremenitve potrebujemo več celih noči",
+      "explanation": "Potrebne so vsaj tri cele noči brez vrzeli ali neveljavnih zapisov, vsaka z najmanj 12 intervali. Robovi izbora so lahko odrezani.",
+      "action": "Izberite daljše ustrezno pokrito obdobje ali preverite nočna okna."
+    }
+  },
+  "facts": {
+    "missingIntervals": [
+      "Manjkajoči intervali",
+      ""
+    ],
+    "duplicateIntervals": [
+      "Podvojeni intervali",
+      ""
+    ],
+    "invalidReadings": [
+      "Neveljavni zapisi",
+      ""
+    ],
+    "annotatedIntervals": [
+      "Uporabni intervali z oznako",
+      ""
+    ],
+    "comparableHours": [
+      "Primerljive lokalne ure",
+      ""
+    ],
+    "aboveHours": [
+      "Lokalne ure nad zgodovinskim razponom",
+      ""
+    ],
+    "belowHours": [
+      "Lokalne ure pod zgodovinskim razponom",
+      ""
+    ],
+    "insufficientHistoryHours": [
+      "Ure s premalo zgodovine",
+      ""
+    ],
+    "incompleteHours": [
+      "Ure z nepopolnimi meritvami",
+      ""
+    ],
+    "runDays": [
+      "Zaporedni dnevi v označenem nizu",
+      ""
+    ],
+    "affectedHours": [
+      "Odstopajoče lokalne ure v označenem nizu",
+      ""
+    ],
+    "thresholdKw": [
+      "Analitični prag",
+      "kW"
+    ],
+    "aboveIntervals": [
+      "Intervali strogo nad pragom",
+      ""
+    ],
+    "aboveDurationHours": [
+      "Čas strogo nad pragom",
+      "h"
+    ],
+    "abovePercent": [
+      "Delež pokritega časa nad pragom",
+      "%"
+    ],
+    "aboveEnergyKwh": [
+      "Celotna energija intervalov nad pragom",
+      "kWh"
+    ],
+    "runCount": [
+      "Število opaženih zaporedij",
+      ""
+    ],
+    "longestHours": [
+      "Najdaljše opaženo zaporedje",
+      "h"
+    ],
+    "maximumPowerKw": [
+      "Največja 15-minutna povprečna moč",
+      "kW"
+    ],
+    "maximumOccurrences": [
+      "Intervali z enako največjo močjo",
+      ""
+    ],
+    "baselineKw": [
+      "Ocena osnovne omrežne obremenitve",
+      "kW"
+    ],
+    "eligibleNights": [
+      "Primerne cele noči",
+      ""
+    ],
+    "minimumNights": [
+      "Najmanjše potrebno število noči",
+      ""
+    ]
+  }
+}

@@ -72,3 +72,34 @@ Skript `frontend/tests/live-analytics.mts` uporablja dejanske API-je prek Svelte
 - Preverjeni svetla/temna tema, tipkovnica in odzivnost. Emulacija 720 CSS px s faktorjem 2 preveri povečano risanje in razporeditev; to ni formalna izjava o skladnosti WCAG ali test z vsemi bralniki zaslona.
 
 Poročila PDF/XLSX ponovno uporabijo v F vizualno preverjene predloge; G ni spreminjal njunega generatorja. Preverjanje je razvojno funkcionalno preverjanje, ne produkcijski benchmark ali meritev porabe RAM-a. Potrditev pomena ponudnikovih oznak kakovosti, lastništvo/pravice do merilnih mest ter bodoča integracija Moj Elektro ostanejo ločene obveznosti načrta. Zaključek G ne pomeni produkcijske objave ali izvedbe teh nadgradenj.
+
+
+## Pregled kode in uporabniških poti — 6. 12. 2026
+
+Po validaciji G je sledil pregled frontend in Rust kode, nastavitev gradnje, prijavnih poti, poročil, navigacije in grafov. Spremembe ne spreminjajo sheme ali izvornih meritev.
+
+- Odstranjenih je 13 potrjeno nedosegljivih datotek: vgrajen demo JSON in njegov ovoj, opuščeni finančni gradnik ter neuporabljeni gradniki Card/Label. Odstranjeni so tudi tipi tega demo vira, prejšnji `dailyPlot` ter opuščeni navigacijski vhod `dataRequest`. Preverjanje je sledilo statičnim in dinamičnim uvozom iz vseh poti aplikacije. Podprti finančni API ostaja, ker ga uporabljajo kontrolni pregledi.
+- Pri poročilih zaprtje primerjave prekliče zahtevo in ponastavi stanje gumba. Sprememba izbranega drugega mesta odstrani stari rezultat in njegove prenose. Potek posnetka preverjamo po HTTP 410, ne z iskanjem besede v sporočilu.
+- Obrazca za prijavo/registracijo preverita velikost tudi brez `Content-Length`, obliko, podvojena polja, besedilne vrednosti in dolžine. Neveljavno multipart telo vrne 400, preveliko telo 413. Gesel ne krajšamo ali obrezujemo. Preklic izvorne zahteve se posreduje tudi prijavnemu posredniku.
+- Celotni časovni izpisi meritev in priprave poročil vsebujejo lokalni GMT odmik, zato jesenski ponovljeni uri nista enaka časovna podatka.
+- Neznane vrste meritev nimajo izmišljenih enot, smeri ali grafa. Izvorna tabela in CSV ohranita njihove vrednosti z oznako `unsupported`; negativnega neznanega podatka ne razglasimo za neveljaven prevzem. Za znane smerne meritve ostajajo v veljavi dosedanja pravila.
+- Odstranjeni so fiksni primeri sezon iz uporabniških pojasnil. Pravila ostanejo splošna: zima pripada letu, v katerem se konča. Odstranjeno je tudi začetno generično navodilo za ustvarjanje drugega Svelte projekta iz README.
+- Node/Docker in Vercel imata ločena preverjena izhoda. Vercel uporablja podprti Node 24; gradnja ni več odvisna od tega, ali razvijalčev računalnik uporablja Node 25. Docker vedno izbere Node adapter.
+
+15 minut, UTC/Europe/Ljubljana, šifre vrst meritev, pravila zaokroževanja, omejitve obdobij ter analitični privzeti prag niso demo podatki. Ostajajo izrecne poslovne oziroma tehnične nastavitve; privzeti prag ni predstavljen kot uporabnikova dogovorjena moč. Pogodbene cene se še naprej vnesejo izrecno.
+
+Med pregledom je bil nedokončan osnutek dodatnih poročil Lite/Pro izločen iz gradnje. Poznejša dokončana izvedba je opisana spodaj in v frontend README; arhiv osnutka ni del aktivne aplikacije.
+
+Preverjanje po popravkih: 112 Rust testov uspešnih, dva obstoječa izolirana DB testa preskočena; 91 frontend testov uspešnih; Clippy, Rust fmt in Svelte brez napak ali opozoril. Uspeli sta produkcijski gradnji Node in Vercel ter gradnja produkcijske Docker slike. Neodvisni živi pregled je ponovno preveril 12 obdobij in zgodovinske vsote obeh mest. Brskalniški pregledi so preverili poročila PDF/XLSX/CSV, preklic/ponovitev primerjave, spremembo drugega mesta, potek po HTTP statusu, neznano vrsto meritev, neveljavne prijavne obrazce, Lite/Pro navigacijo, pomoč, mobilni meni, graf s tipkovnico, prikaz napačnih izvornih vrstic, sezonske/nočne/zgodovinske analize, konice, ugotovitve in obe temi. Pri širinah 320/390/720/1440 px ni bilo vodoravnega preliva celotne strani. V preverjenih poteh ni bilo neobravnavanih napak JavaScript.
+
+To ni potrdilo, da so odpravljene vse morebitne napake, ali potrditev produkcijske pripravljenosti. Lastništvo in pravice do posameznih merilnih mest ter neklasificirane oznake kakovosti ostajajo obveznosti iz obstoječega načrta. Med pregledom ni bilo prijav z dejanskimi poverilnicami, ustvarjanja uporabnikov, migracij, uvoza ali pisanja v delovno bazo.
+
+
+## Dokončana razširitev poročil Lite/Pro
+
+Poročila vključujejo vse pripadajoče vrste grafov in ugotovitev, s preglednim seznamom vsebine ter izrecnim obsegom podrobnih analiz. Pro lahko vključi zadnji potrjeni cenik za isto obdobje. PDF, Excel in CSV izhajajo iz istega bralnega posnetka in ohranijo pravila kakovosti, UTC in decimalne natančnosti.
+
+Preverjeni so dnevni Lite, 31-dnevni Pro s potrjenima kontrolnima cenama, prehod na zimski čas, prazno prihodnje obdobje, primerjava merilnih mest ter 744-dnevna zgodovina drugega mesta. Predloge so pregledane po renderiranih PDF straneh; Excel je odprt v Microsoft Excelu brez zahteve po popravljanju datoteke. Preverjeni so vsi zavihki, nativni grafi, vrzeli, ločena ponovljena ura, natančen zapis cen in odsotnost formulskih napak. Brskalniški pregled preveri dejanske prenose, nastavitve poročila, potek posnetka, potrjeni cenik, Lite/Pro razliko, temno temo ter širine 320/390/720/1440 px. Izračuni ostajajo v Rustu; v bazo ni dodanega cenika, uporabnikov ali meritev.
+
+
+Končni pregledi razširitve: **118 Rust testov in 93 frontend testov uspešnih**, dva obstoječa izolirana testa baze preskočena; Clippy, Rust fmt in Svelte brez opozoril oziroma napak. Uspeli sta gradnji Node in Vercel. Pro poročilo za 744-dnevno zgodovino ima enak natančen povzetek kot osnovni izvoz ter 25 mesečnih vrstic; podrobni izbor 31 dni je izrecno razkrit. Na lokalni testni bazi je priprava tega primera trajala približno 13 sekund, kar ni produkcijski benchmark.

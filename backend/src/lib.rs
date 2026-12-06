@@ -22,3 +22,6 @@ pub mod insights;
 pub mod reports;
 
 pub mod report_files;
+
+pub mod report_bundle;
+pub mod report_bundle_files;

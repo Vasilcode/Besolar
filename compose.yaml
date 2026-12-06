@@ -21,6 +21,7 @@ services:
       - "127.0.0.1:3001:3000"
     volumes:
       - ./backend/src:/app/src:ro
+      - ./backend/assets:/app/assets:ro
       - ./backend/migrations:/app/migrations:ro
       - ./backend/build.rs:/app/build.rs:ro
       - ./backend/Cargo.toml:/app/Cargo.toml:ro

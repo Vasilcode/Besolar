@@ -94,6 +94,8 @@ pub struct ReportRow {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReportData {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition: Option<crate::report_bundle::ReportEdition>,
     pub meter: ReportMeter,
     pub from: String,
     pub to: String,
@@ -314,6 +316,7 @@ impl ReportAccumulator {
             self.flush()?;
         }
         Ok(ReportData {
+            edition: None,
             meter,
             from: self.from,
             to: self.to,

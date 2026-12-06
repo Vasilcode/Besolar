@@ -1,7 +1,7 @@
 <script lang="ts">
  const uid=$props.id();
  import {getMeasurementQuality} from '#lib/api/client.js';
- import {metricLabel} from '#lib/charts/daily.js';
+ import {metricLabel,localDateTime} from '#lib/charts/daily.js';
  import {Button} from '#lib/components/ui/button/index.js';
  import type {MeterAvailability,QualityReport} from '#lib/types/energy.js';
  let {meterId,from,to,availability,pro=false,preferredReadingType='',preferredDirection }:{meterId:number;from:string;to:string;availability:MeterAvailability;pro?:boolean;preferredReadingType?:string;preferredDirection?:'import'|'export'}=$props();
@@ -12,8 +12,8 @@
  let ranges=$derived(all?group?.items:group?.items.slice(0,12));
  let latest=$derived(availability.series.find(s=>s.readingType===series?.readingType)?.lastIntervalEndUtc);
  const names={missing:'Manjkajoči intervali',duplicate:'Podvojeni intervali',invalid:'Neveljavne vrednosti',annotated:'Uporabni z oznako'};
- const dateTime=(value:string|null|undefined)=>value?new Intl.DateTimeFormat('sl-SI',{timeZone:'Europe/Ljubljana',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'Ni podatka';
- const fullTime=(value:string)=>new Intl.DateTimeFormat('sl-SI',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}).format(new Date(value));
+ const dateTime=(value:string|null|undefined)=>value?localDateTime(value):'Ni podatka';
+ const fullTime=localDateTime;
  $effect(()=>{const id=meterId,a=from,b=to;void retry;const controller=new AbortController();report=null;loading=true;error='';all=false;
   void getMeasurementQuality(id,a,b,fetch,controller.signal).then(data=>{if(!controller.signal.aborted)report=data;}).catch((e:unknown)=>{if(!controller.signal.aborted)error=e instanceof Error?e.message:'Pregleda kakovosti ni mogoče naložiti.';}).finally(()=>{if(!controller.signal.aborted)loading=false;});
   return()=>controller.abort();

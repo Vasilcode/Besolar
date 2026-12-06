@@ -36,7 +36,7 @@
  <p class="hint">Pomlad: marec–maj · Poletje: junij–avgust · Jesen: september–november · Zima: december–februar. To so koledarske sezone, ne astronomske meje.</p>
  <form onsubmit={e=>{e.preventDefault();yearView();}}><label>Štiri sezone leta<input type="text" inputmode="numeric" required pattern={'[0-9]{4}'} bind:value={selectedYear} /></label><Button type="submit" disabled={loading}>Prikaži štiri sezone</Button><Button variant="outline" disabled={loading} onclick={()=>{scope='selected';retry+=1;}}>Uporabi izbrano obdobje</Button></form>
  {#if scope==='year'&&selectedYear!==appliedYear}<p class="hint">Leto je spremenjeno. Za nove rezultate klikni »Prikaži štiri sezone«.</p>{/if}
- <p class="hint">Leto 2025 tukaj pomeni zimo 2024/2025, pomlad 2025, poletje 2025 in jesen 2025. Pri izbiri štirih sezon pregled zajame 1. december prejšnjega leta–30. november izbranega leta.</p>
+ <p class="hint">Pri izbiri štirih sezon pregled zajame 1. december prejšnjega leta–30. november izbranega leta.</p>
  <div aria-live="polite">{#if loading}<p class="note">Računam sezonske povzetke …</p>{:else if error}<div class="note" role="alert"><p>{error}</p><Button variant="outline" onclick={()=>retry+=1}>Poskusi znova</Button></div>{/if}</div>
  {#if result}
   <h3>Sezonski pregled: {result.from}–{result.to}</h3>

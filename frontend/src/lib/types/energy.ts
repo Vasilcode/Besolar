@@ -3,23 +3,6 @@ export interface Meter {
 	name: string;
 }
 
-export interface Measurement {
-	id: string;
-	meterId: number;
-	readingType: string;
-	timestamp: string;
-	value: string;
-	hasQualityFlags: boolean;
-}
-
-export interface EnergyDataset {
-	date: string;
-	timezone: string;
-	source: string;
-	meters: Meter[];
-	measurements: Measurement[];
-}
-
 export interface DailyMeasurement {
 	id: string;
 	timestamp: string;
@@ -214,7 +197,11 @@ export interface ReportSeries {
 }
 export interface ReportSummary {import:ReportSeries;export:ReportSeries;matchedIntervals:number;netImportKwh:string|null;}
 export interface ReportRow {label:string;from:string;to:string;startUtc:string;endUtc:string;calendarPartial:boolean;summary:ReportSummary;}
+export interface ReportEdition {profile:'lite'|'pro';bundleId:string;analysisFrom:string;analysisTo:string;detailDate:string;settings:string[];sections:{title:string;charts:number;tables:number}[];}
+export interface ReportPreparation {from:string;to:string;grouping:'month'|'year';profile:'lite'|'pro';analysisFrom:string;analysisTo:string;detailDate:string;thresholdKw:string;startHour:number;endHour:number;comparisonFrom?:string|null;comparisonTo?:string|null;finance?:FinanceReportInput|null;seasonComparison?:{kind:'spring'|'summer'|'autumn'|'winter';currentYear:number;previousYear:number}|null;}
+
 export interface EnergyReport {
+ edition?:ReportEdition;
  meter:Meter;from:string;to:string;grouping:'month'|'year';timezone:'Europe/Ljubljana';intervalMinutes:15;timestampMeaning:'intervalEnd';startUtc:string;endUtc:string;generatedAtUtc:string;expiresAtUtc:string;method:'energyReportV1';summary:ReportSummary;rows:ReportRow[];
 }
 export interface SignedReport {report:EnergyReport;signature:string;}

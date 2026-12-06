@@ -108,33 +108,6 @@ test('cancelled daily requests remain cancelled', async () => {
 	await assert.rejects(getDailyMeasurements(1, '2026-11-27', fetcher, controller.signal), { name: 'AbortError' });
 });
 
-test('daily plot uses the actual 23 and 25 hour day boundaries', async () => {
-	const { dailyPlot, localTime } = await import('../src/lib/charts/daily.ts');
-	for (const [start, end, count] of [
-		['2026-03-28T23:00:00Z', '2026-03-29T22:00:00Z', 92],
-		['2026-10-24T22:00:00Z', '2026-10-25T23:00:00Z', 100]
-	] as const) {
-		const measurements = Array.from({ length: count }, (_, i) => ({ id: String(i), timestamp: new Date(Date.parse(start) + (i + 1) * 900_000).toISOString(), value: '1', hasQualityFlags: false, readingQualities: null }));
-		const plot = dailyPlot(measurements, start, end, 15);
-		assert.equal(new Set(plot.data.map((point) => point.group)).size, 1);
-		assert.equal(plot.data.length, count);
-		assert.equal(plot.data[0].time, Date.parse(start));
-		assert.equal((plot.data.at(-1)!.time - plot.start) / (plot.end - plot.start), (count - 1) / count);
-		assert.equal(plot.ticks.at(-1), Date.parse(end));
-	}
-	assert.notEqual(localTime('2026-10-25T00:15:00Z', true), localTime('2026-10-25T01:15:00Z', true));
-});
-
-test('daily plot breaks at missing readings, retains real zeros and supports negative values', async () => {
-	const { dailyPlot } = await import('../src/lib/charts/daily.ts');
-	const measurements = ['00:00', '00:15', '00:45'].map((time, i) => ({ id: String(i), timestamp: `2026-11-27T${time}:00Z`, value: ['0', '-2', '3'][i], hasQualityFlags: false, readingQualities: null }));
-	const plot = dailyPlot(measurements, '2026-11-26T23:00:00Z', '2026-11-27T23:00:00Z', 15);
-	assert.deepEqual([0, 1].map((group) => plot.data.filter((point) => point.group === group).length), [2, 1]);
-	assert.equal(plot.data[0].row.value, '0');
-	assert.ok(plot.minimum < -2 && plot.maximum > 3);
-	assert.deepEqual(dailyPlot([], '2026-11-26T23:00:00Z', '2026-11-27T23:00:00Z', 15).data, []);
-});
-
 test('decimal labels keep every digit without a floating-point conversion', async () => {
 	const { decimalLabel } = await import('../src/lib/charts/daily.ts');
 	assert.equal(decimalLabel('9007199254740992.00000000000000000002'), '9.007.199.254.740.992,00000000000000000002');

@@ -17,8 +17,8 @@ export class ApiError extends Error {
 
 type Fetcher = typeof fetch;
 
-async function request(path: string, fetcher: Fetcher, signal?: AbortSignal, payload?: Record<string,unknown>): Promise<unknown> {
-	const timeout = AbortSignal.timeout(8_000);
+async function request(path: string, fetcher: Fetcher, signal?: AbortSignal, payload?: Record<string,unknown>, timeoutMs=8_000): Promise<unknown> {
+	const timeout = AbortSignal.timeout(timeoutMs);
 	const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
 	try {
@@ -30,6 +30,11 @@ async function request(path: string, fetcher: Fetcher, signal?: AbortSignal, pay
 		});
 
 		if (!response.ok) {
+			if (path.endsWith('/report-prepare')) {
+				let detail: unknown;
+				try { detail = await response.json(); } catch { detail = null; }
+				if (isRecord(detail) && typeof detail.error === 'string') throw new ApiError(detail.error, response.status);
+			}
 			throw new ApiError(`Zahteva ni uspela (HTTP ${response.status}).`, response.status);
 		}
 
@@ -41,7 +46,7 @@ async function request(path: string, fetcher: Fetcher, signal?: AbortSignal, pay
 	} catch (error) {
 		if (error instanceof ApiError) throw error;
 		if (signal?.aborted) throw error;
-		if (timeout.aborted) throw new ApiError('Backend se ni odzval v osmih sekundah.');
+		if (timeout.aborted) throw new ApiError(timeoutMs===8_000?'Backend se ni odzval v osmih sekundah.':'Priprava poročila je trajala predolgo. Poskusite krajši izbor.');
 		throw new ApiError('Povezava z backendom ni na voljo. Preveri, ali strežnik deluje.');
 	}
 }
@@ -594,6 +599,9 @@ export async function getInsights(meterId:number,from:string,to:string,threshold
 export async function getEnergyReport(meterId:number,from:string,to:string,grouping:'month'|'year'='month',fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').SignedReport>{
  if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!['month','year'].includes(grouping))throw new ApiError('Izberite veljavno obdobje do 1096 dni in združevanje po mesecih ali letih.');
  const d=await request(`/api/meters/${meterId}/report?${new URLSearchParams({from,to,grouping})}`,fetcher,signal);
+ return parseEnergyReport(d,meterId,from,to,grouping);
+}
+function parseEnergyReport(d:unknown,meterId:number,from:string,to:string,grouping:'month'|'year') {
  const bad=()=>new ApiError('Poročilo nima pričakovane oblike ali pokritosti.');
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
  const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
@@ -621,11 +629,12 @@ export async function getEnergyReport(meterId:number,from:string,to:string,group
   if(row.to!==last||row.label!==next.slice(0,grouping==='year'?4:7)||row.calendarPartial!==(next!==(grouping==='year'?`${next.slice(0,4)}-01-01`:`${next.slice(0,7)}-01`)||last!==endDate)||start!==previous||end<=start||end>b||localDate(start)!==next||localDate(end-1)!==last||clock(start)!=='00:00:00'||clock(end)!=='00:00:00')throw bad();
   summary(row.summary,start,end);previous=end;next=new Date(Date.parse(last)+86400000).toISOString().slice(0,10);
  }
+ if(r.edition!==undefined){const e=r.edition;if(!isRecord(e)||!['lite','pro'].includes(String(e.profile))||typeof e.bundleId!=='string'||!/^[a-f\d]{64}$/.test(e.bundleId)||!calendarDate(e.analysisFrom)||!calendarDate(e.analysisTo)||e.analysisFrom<from||e.analysisTo>to||e.analysisTo<e.analysisFrom||(Date.parse(e.analysisTo)-Date.parse(e.analysisFrom))/86400000>=31||!calendarDate(e.detailDate)||e.detailDate<e.analysisFrom||e.detailDate>e.analysisTo||!Array.isArray(e.settings)||!e.settings.every(v=>typeof v==='string')||!Array.isArray(e.sections)||!e.sections.length||!e.sections.every(v=>isRecord(v)&&typeof v.title==='string'&&v.title.length>0&&count(v.charts)&&count(v.tables)))throw bad();}
  if(previous!==b)throw bad();return d as unknown as import('#lib/types/energy.js').SignedReport;
 }
 export type ReportFormat='csv'|'xlsx'|'pdf';
 async function downloadResponse(path:string,fetcher:Fetcher,signal:AbortSignal|undefined,payload?:Record<string,unknown>):Promise<Blob>{
- const timeout=AbortSignal.timeout(25000);let response:Response;
+ const timeout=AbortSignal.timeout(65000);let response:Response;
  try{response=await fetcher(path,{method:payload?'POST':'GET',headers:{Accept:'*/*',...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),signal:signal?AbortSignal.any([signal,timeout]):timeout,cache:'no-store'});}catch(e){if(signal?.aborted)throw e;throw new ApiError(timeout.aborted?'Priprava prenosa je trajala predolgo.':'Prenosa ni mogoče pridobiti.');}
  if(!response.ok){let message=`Prenos ni uspel (HTTP ${response.status}).`;try{const data=await response.json();if(isRecord(data)&&typeof data.error==='string')message=data.error;}catch{}throw new ApiError(message,response.status);}
  const data=await response.arrayBuffer();if(data.byteLength>16*1024*1024)throw new ApiError('Datoteka je prevelika. Izberite krajše obdobje.');return new Blob([data],{type:response.headers.get('content-type')??'application/octet-stream'});
@@ -637,4 +646,17 @@ export async function exportEnergyReport(snapshot:import('#lib/types/energy.js')
 export async function exportIntervalCsv(meterId:number,from:string,to:string,series:'import'|'export'|'power'|'energy'|'all'='energy',fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<Blob>{
  if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>31||!['import','export','power','energy','all'].includes(series))throw new ApiError('Za posamezne meritve izberite obdobje do 31 dni in vrsto podatkov.');
  return downloadResponse(`/api/meters/${meterId}/interval-export?${new URLSearchParams({from,to,series})}`,fetcher,signal);
+}
+
+export async function prepareEnergyReport(meterId:number,input:import('#lib/types/energy.js').ReportPreparation,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').SignedReport>{
+ const {from,to,grouping,analysisFrom,analysisTo,detailDate}=input;
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000>=1096||!['month','year'].includes(grouping)||!['lite','pro'].includes(input.profile)||!calendarDate(analysisFrom)||!calendarDate(analysisTo)||analysisFrom<from||analysisTo>to||analysisTo<analysisFrom||(Date.parse(analysisTo)-Date.parse(analysisFrom))/86400000>=31||!calendarDate(detailDate)||detailDate<analysisFrom||detailDate>analysisTo||!/^\d{1,22}(?:\.\d{1,20})?$/.test(input.thresholdKw)||![input.startHour,input.endHour].every(h=>Number.isInteger(h)&&h>=0&&h<=23)||input.startHour===input.endHour)throw new ApiError('Preverite obdobje poročila, največ 31 dni podrobnih analiz, izbrani dan, prag in nočno okno.');
+ if(Boolean(input.comparisonFrom)!==Boolean(input.comparisonTo)||input.profile==='lite'&&(input.finance||input.comparisonFrom||input.comparisonTo||input.seasonComparison))throw new ApiError('Primerjava in potrjeni cenik sodita v poročilo Pro.');
+ if(input.comparisonFrom&&input.comparisonTo&&(!calendarDate(input.comparisonFrom)||!calendarDate(input.comparisonTo)||input.comparisonTo<input.comparisonFrom||(Date.parse(input.comparisonTo)-Date.parse(input.comparisonFrom))/86400000>=1096))throw new ApiError('Primerjalno obdobje ni veljavno.');
+ if(input.finance&&(input.finance.from!==from||input.finance.to!==to||!input.finance.pricesConfirmed))throw new ApiError('Cenik mora biti potrjen za isto obdobje kot poročilo.');
+ if(input.seasonComparison&&(!['winter','spring','summer','autumn'].includes(input.seasonComparison.kind)||![input.seasonComparison.currentYear,input.seasonComparison.previousYear].every(y=>Number.isInteger(y)&&y>=1001&&y<=9999)||input.seasonComparison.currentYear===input.seasonComparison.previousYear))throw new ApiError('Preverite leti in koledarski letni čas za primerjavo.');
+ const data=await request(`/api/meters/${meterId}/report-prepare`,fetcher,signal,input as unknown as Record<string,unknown>,125000);
+ const snapshot=parseEnergyReport(data,meterId,from,to,grouping),edition=snapshot.report.edition;
+ if(!edition||edition.profile!==input.profile||edition.analysisFrom!==analysisFrom||edition.analysisTo!==analysisTo||edition.detailDate!==detailDate)throw new ApiError('Poročilo ne ustreza izbranemu pogledu ali obdobju analiz.');
+ return snapshot;
 }
