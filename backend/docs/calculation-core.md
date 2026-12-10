@@ -1,6 +1,6 @@
 # Energetsko računsko jedro
 
-Odsek 2 uporablja pravila iz `measurement-contract.md`. Knjižnica `backend::energy` v `src/lib.rs` in `src/energy.rs` je ločena od HTTP usmerjanja in SQLx. Adapter v `measurements.rs` sproti dodaja odčitke med branjem trenutnega dnevnega poizvedovanja. Baza in izvorni odčitki se ne spreminjajo.
+Odsek 2 uporablja pravila iz `measurement-contract.md`. Knjižnica `backend::calculations::energy` v `src/calculations/energy.rs` je ločena od HTTP usmerjanja in SQLx. Adapter v `src/measurement_api/measurements.rs` dodaja odčitke v izračun sproti, ko jih bere iz rezultata poizvedbe za izbrani dan. Baza in izvorni odčitki se ne spreminjajo.
 
 ## Čas in uporabnost
 

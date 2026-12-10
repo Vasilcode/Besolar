@@ -10,7 +10,7 @@
  }
 </script>
     <div class="legend"><span><i></i>Iz omrežja</span><span><i class="export"></i>V omrežje</span>{#if Number(result.series[0].threshold.powerKw)<=maximum*1.08}<span><i class="threshold"></i>Analitični prag</span>{/if}<small>kW</small></div>
-    {#if data.length}<div class="chart" role="img" aria-label="Krivulji trajanja moči. Vodoravno: delež pokritega časa v odstotkih. Navpično: povprečna moč v kW. Natančne vrednosti so v tabeli točk.">
+    {#if data.length}<div class="chart" role="img" aria-label="Krivulji prikazujeta, kolikšen delež časa z meritvami je povprečna moč dosegala ali presegala posamezno vrednost. Na vodoravni osi so odstotki, na navpični kilovati. Natančne vrednosti so v tabeli.">
      <ChartCore {data} x="percent" y="power" xDomain={[0,100]} yDomain={[0,maximum>0?maximum*1.08:1]} xNice={false} yNice={false} height={320} padding={{top:15,right:22,bottom:45,left:62}} motion="none" tooltipContext={false}>
       {#snippet children({context})}<Svg><Grid y={{stroke:'var(--border)',strokeWidth:0.6}}/>
        {#each result?.series??[] as s}<path d={path(s.points,v=>Number(context.xScale(v)),v=>Number(context.yScale(v)))} stroke={s.direction==='import'?'var(--data-import)':'var(--data-export)'} stroke-dasharray={s.direction==='export'?'5 4':undefined} stroke-width="2" fill="none"/>{/each}

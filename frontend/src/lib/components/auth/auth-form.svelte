@@ -28,8 +28,8 @@
 		<section class="form-panel" aria-labelledby="auth-title">
 			<div class="form-heading">
 				<h1 id="auth-title">{registration ? 'Ustvarite račun' : 'Prijava'}</h1>
-				<p class="purpose">Spremljajte odjem in oddajo električne energije na svojih merilnih mestih.</p>
-				<p class="description">{registration ? 'Vnesite podatke za svoj uporabniški račun.' : 'Vnesite e-poštni naslov in geslo.'}</p>
+				<p class="purpose">Preverite, koliko elektrike ste na svojih merilnih mestih prevzeli iz omrežja in koliko ste je oddali.</p>
+				<p class="description">{registration ? 'Vnesite ime in e-poštni naslov ter si izberite geslo.' : 'Vnesite e-poštni naslov in geslo.'}</p>
 			</div>
 			<form method="POST" aria-busy={pending} use:enhance={({ formElement }) => {
 				pending = true;
@@ -48,7 +48,7 @@
 				<Button type="submit" disabled={pending} class="submit-button">{pending ? (registration ? 'Ustvarjam račun …' : 'Prijavljam …') : registration ? 'Ustvari račun' : 'Prijava'}<ArrowRight size={17} /></Button>
 			</form>
 			<div class="social-login">
-				<div class="divider"><span>ali nadaljujte z</span></div>
+				<div class="divider"><span>ali</span></div>
 				<Button type="button" variant="outline" class="google-button" disabled aria-describedby="google-status">
 					<svg class="google-mark" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.23c0-.71-.06-1.39-.18-2.05H12v3.87h5.38a4.6 4.6 0 0 1-1.99 3.02v2.51h3.23c1.89-1.74 2.98-4.3 2.98-7.35Z" /><path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.42l-3.23-2.51c-.9.6-2.05.97-3.39.97-2.61 0-4.82-1.76-5.61-4.12H3.05v2.59A10 10 0 0 0 12 22Z" /><path fill="#FBBC05" d="M6.39 13.92a6 6 0 0 1 0-3.84V7.49H3.05a10 10 0 0 0 0 9.02l3.34-2.59Z" /><path fill="#EA4335" d="M12 5.96c1.47 0 2.79.51 3.82 1.51l2.87-2.87A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.95 5.49l3.34 2.59C7.18 7.72 9.39 5.96 12 5.96Z" /></svg>
 					Prijava z Googlom
@@ -59,8 +59,8 @@
 		</section>
 		<footer>elektrarna.si · Uporabniški dostop</footer>
 	</div>
-	<aside class="illustration-panel" aria-label="Od meritev do pregleda v aplikaciji">
-		<div class="illustration-header"><span>Od meritev do pregleda</span></div>
+	<aside class="illustration-panel" aria-label="Od števca do prikaza meritev">
+		<div class="illustration-header"><span>Od števca do aplikacije</span></div>
 		<EnergyScene />
 	</aside>
 </main>

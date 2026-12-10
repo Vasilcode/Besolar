@@ -75,18 +75,18 @@ export async function submitAuthForm(event: RequestEvent, endpoint: 'sign-in/ema
 	if (response.ok) redirect(303, '/');
 	let code = '';
 	try { const data = await response.json(); code = typeof data.code === 'string' ? data.code : ''; } catch { code = ''; }
-	const message = response.status === 429 ? 'Preveč poskusov. Počakaj malo in poskusi znova.'
-		: response.status >= 500 ? 'Prijava trenutno ni dosegljiva. Poskusi znova.'
-		: response.status === 403 ? 'Zahteva ni dovoljena. Osveži stran in poskusi znova.'
-		: code.includes('ALREADY_EXIST') ? 'Račun s tem e-poštnim naslovom že obstaja. Poskusi se prijaviti.'
+	const message = response.status === 429 ? 'Preveč poskusov. Počakajte trenutek in poskusite znova.'
+		: response.status >= 500 ? 'Prijava trenutno ni na voljo. Poskusite znova.'
+		: response.status === 403 ? 'Zahteva ni dovoljena. Osvežite stran in poskusite znova.'
+		: code.includes('ALREADY_EXIST') ? 'Račun s tem e-poštnim naslovom že obstaja. Poskusite se prijaviti.'
 		: code.includes('PASSWORD_TOO_SHORT') || code.includes('PASSWORD_TOO_LONG') ? 'Geslo mora imeti od 12 do 128 znakov.'
-		: endpoint === 'sign-in/email' ? 'Prijava ni uspela. Preveri e-poštni naslov in geslo.'
-		: 'Računa ni mogoče ustvariti. Preveri ime, e-poštni naslov in geslo.';
+		: endpoint === 'sign-in/email' ? 'Prijava ni uspela. Preverite e-poštni naslov in geslo.'
+		: 'Računa ni mogoče ustvariti. Preverite ime, e-poštni naslov in geslo.';
 	return fail(response.status >= 500 ? 503 : response.status, { message, email: email.slice(0, 255), name: name.slice(0, 255) });
 }
 
 export async function signOut(event: RequestEvent) {
 	const response = await callAuth(event, 'sign-out', {});
-	if (!response.ok) return fail(503, { authError: 'Odjava trenutno ni uspela. Poskusi znova.' });
+	if (!response.ok) return fail(503, { authError: 'Odjava ni uspela. Poskusite znova.' });
 	redirect(303, '/prijava');
 }

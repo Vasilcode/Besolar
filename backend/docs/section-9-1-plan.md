@@ -61,7 +61,7 @@ Po potrditvi uporabnika 6. 12. 2026 je izvedena prenova v treh delih: začetni p
 
 ### Izvedeno 9.1-C — zgodovinski vzorci in odstopanja
 
-Dnevni in obdobni pregled imata v Lite in Pro zložljiv razdelek **Primerjava z vašo preteklostjo**; Pro ponuja tudi zavihek **Primerjava s preteklostjo**. Podatki in komponenta se naložijo ob odprtju. Daljša izbira se pregleduje po največ 31 dneh, z vidnim razponom prikaza in primerjalne zgodovine. Toplotni zemljevid ima neobvezne oznake ↑/↓, sezonski pregled pa primerjavo istega celotnega letnega časa med dvema letoma.
+Dnevni in obdobni pregled imata v Lite in Pro zložljiv razdelek **Primerjava s preteklimi meritvami**; Pro ponuja tudi zavihek **Primerjava s preteklostjo**. Podatki in komponenta se naložijo ob odprtju. Pri daljšem obdobju si lahko naenkrat ogledate do 31 dni. Prikazani so datumi izbranih in preteklih meritev, ki jih primerjamo. Toplotni zemljevid ima neobvezne oznake ↑/↓, sezonski pregled pa primerjavo istega celotnega letnega časa med dvema letoma.
 
 Čisto Rust jedro `backend::patterns` primerja iste lokalne ure istega dneva tedna iz 56 dni pred začetkom prikazanega izbora. Izbrano obdobje ni del svoje osnove. Za posamezno smer potrebuje vsaj štiri popolne zgodovinske dni; na voljo jih je največ osem. Osnova je mediana povprečne moči, razpon določata kvartila po najbližjem rangu in 1,5 × IQR. Odstopanje zahteva vrednost strogo zunaj razpona ter absolutno razliko vsaj 0,25 kW in vsaj 25 % mediane. Nastavitve so razkrite, ne predstavljajo napovedi ali intervala zaupanja.
 
@@ -77,7 +77,7 @@ Obstoječi `/duration` in čisto jedro `backend::duration` sta nadgrajena; izra�
 
 Prikaz vključuje največjo povprečno moč s časom, skupni čas strogo nad potrjenim analitičnim pragom, najdaljše opaženo zaporedje in seznam do 20 največjih intervalov. Enake moči so urejene po času, najzgodnejši najprej. Število vseh pojavitev največje vrednosti ostane natančno tudi ob omejenem seznamu. Začetnih 5 kW je izrecno primer nastavitve analize, ne znana dogovorjena moč.
 
-Zaporedja sestavljajo neposredno sosednji uporabni intervali strogo nad pragom. Manjkajoči, podvojeni, neveljavni, enaki ali nižji interval jih prekine; uporabna neklasificirana oznaka jih sama ne prekine. API vrne prvih 50 zaporedij po času, natančno skupno število in ločeno pravo najdaljše zaporedje celotnega izbora. Pri enakem trajanju odloča večja največja moč, nato zgodnejši čas. Energija v intervalih nad pragom je njihov celotni energijski seštevek, ne energija nad nastavljeno mejo. Vrzeli in robovi izbora omejujejo opaženo trajanje.
+Zaporedja sestavljajo neposredno sosednji uporabni intervali strogo nad pragom. Zaporedje se prekine, če meritev manjka, je podvojena ali neveljavna ali če moč pade na prag ali pod njega. Oznaka kakovosti z neznanim pomenom sama po sebi ne prekine zaporedja uporabnih meritev. API vrne prvih 50 zaporedij po času, natančno skupno število in ločeno pravo najdaljše zaporedje celotnega izbora. Pri enakem trajanju odloča večja največja moč, nato zgodnejši čas. Energija v intervalih nad pragom je njihov celotni energijski seštevek, ne energija nad nastavljeno mejo. Vrzeli in robovi izbora omejujejo opaženo trajanje.
 
 Oba premika ure ohranita dejansko UTC trajanje in različni ponovitvi lokalne ure; prikaz vključuje UTC odmike. Ničla ostane uporabna meritev z ničelno močjo; brez uporabnih meritev ni izmišljenega maksimuma, ničelnega trajanja ali energije. Pregled ne izračunava prekoračitve dogovorjene moči, omrežnine, naprav ali finančnega prihranka.
 
@@ -85,7 +85,7 @@ Preverjanje 6. 12. 2026: 92 Rust testov in 71 frontend testov uspešnih, dva obs
 
 ### Izvedeno 9.1-E — ugotovitve in naslednji koraki
 
-Dnevni in obdobni pregled imata v Lite/Pro zložljiv razdelek **Ugotovitve in naslednji koraki**. Pro ima tudi zavihek **Analize → Ugotovitve**. Začetno so vidne tri ugotovitve; ostale in podlaga se odprejo na zahtevo. Daljši izbor se pregleduje po izrecno označenih največ 31-dnevnih delih. Podatki in komponente se nalagajo ob odprtju. Ni prisiljenega dnevnega nasveta ali ocene prihranka brez ustreznih vhodov.
+Dnevni in obdobni pregled imata v Lite/Pro zložljiv razdelek **Ugotovitve in naslednji koraki**. Pro ima tudi zavihek **Analize → Ugotovitve**. Sprva so prikazane tri ugotovitve. Uporabnik lahko odpre še druge in preveri, na katerih podatkih temeljijo. Pri daljšem obdobju se ugotovitve prikažejo za največ 31 dni naenkrat, datumi pa so vedno navedeni. Podatki in komponente se nalagajo ob odprtju. Nasvet prikažemo, ko ga lahko utemeljimo z meritvami. Za oceno prihranka potrebujemo tudi ustrezne finančne podatke.
 
 Čisto Rust jedro `backend::insights` uporabi obstoječa jedra A–D v enem pretočnem branju A+/A− za največ 56 predhodnih in 31 izbranih dni. API vrne kratke strukturirane ugotovitve, dokaze, pokritost obeh smeri, metodo `evidenceRulesV1`, uporabljene nastavitve in časovno referenco; ne vrne vseh profilov ali izvornih odčitkov. Vrstni red je podatkovna omejitev → vzorec za pregled → informativno pojasnilo. To ni razvrščanje po nevarnosti ali denarnem učinku.
 
@@ -143,6 +143,7 @@ Pregledane so javne strani in navodila, ne funkcionalni test prijavljenih aplika
 
 | Referenca | Javno opisana ponudba | Posledica za naš načrt |
 | --- | --- | --- |
+| [Porabim](https://porabim.com/#kako) | Uporabnik vnese EIMM in žeton iz Moj Elektro. Najprej se naložijo zadnji dnevi, nato lahko doda starejšo zgodovino. | Potrjena povezava naj pripelje do prvih meritev takoj po uspešnem uvozu. Uvoz uradnega izvoza brez žetona razvijemo za tem. |
 | [Enera](https://www.enera.si/) | Pregled računa, primerjava ponudb, prikaz dražjih dni in cenejših ur, primerjava fiksne/dinamične cene ter scenariji elektrarne in baterije. | Sam prikaz grafov je preozek cilj. Dodamo pojasnila stroškov in ukrepe s sledljivo osnovo. |
 | [Tibber Analysis](https://support.tibber.com/hc/en-us/articles/48143836792849-Understanding-your-energy-consumption) | Poraba, ocenjeni stroški, cene, nekateri proizvodni in uporabniški vpogledi. Podatki brez naprave Pulse prihajajo periodično; skoraj sprotni prikaz zahteva Pulse. Funkcije so odvisne od trga in naprav. | Pri vsakem prikazu pokažemo svežino in ločimo oceno od računa ter zgodovino od živega vira. |
 | [Smappee Infinity](https://www.smappee.com/eu/products/infinity) | Modularna merilna oprema in integracije za energijske tokove, upravljanje bremen in stroške. [Navodila](https://www.smappee.com/app/uploads/2026/04/installation-manual_infinity_2.8_en.pdf) opisujejo tudi spremljanje skupin naprav. | Funkcij merilne opreme ne obljubljamo zgolj na podlagi 15-minutnih podatkov Moj Elektro. |
@@ -370,6 +371,8 @@ Moj Elektro, podatek o proizvodnji PV, vreme in cenovni vir niso vsi »za poznej
 Številke 9.1.0–9.1.15 so ohranjene oznake iz prejšnje širše različice načrta, ne potrjeni izvedbeni koraki trenutne izdaje. Če prihodnja nadgradnja pridobi potrebne podatke, jo takrat posebej načrtujemo in potrdimo. Prvotni zaključni korak 9.1.9 je po dopolnitvi prestavljen v 9.1.15; 9.1.0–9.1.8 ohranijo pomen.
 
 ### 9.1.0 — podatkovna pripravljenost in lastništvo (🔴)
+
+Potrjene so tri faze v tem vrstnem redu. Najprej uredimo dostop po uporabniških računih in povezavo prek API-ja Moj Elektro, nato uvoz datoteke s 15-minutnimi meritvami, nazadnje vnos podatkov z računa za elektriko. [Načrt povezave in uvoza](planned-features.md#povezava-z-moj-elektro)
 
 - Uporabnik–naročnik–objekt–merilno mesto: preverjanje pravic na vsaki zahtevi; Pro ni dovoljenje.
 - Povežemo načrt uvoza Moj Elektro: EIMM/žeton, preverjen dostop, enkratni in periodični uvoz, ponovljivost, kakovost, zadnji uspešen prenos in delni neuspehi.

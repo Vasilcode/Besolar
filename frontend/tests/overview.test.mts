@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {balanceExplanation,energyStatus,shiftCalendarDay} from '../src/lib/charts/overview.ts';
+import {balanceExplanation,countLabel,energyStatus,shiftCalendarDay} from '../src/lib/charts/overview.ts';
 import {dailyIntervals,intervalClock,dailyReadingStates,dailySourceCsv,localDateTime} from '../src/lib/charts/daily.ts';
 import type {SeriesAnalysis,EnergyBalance} from '../src/lib/types/energy.ts';
 
 const series=(expected=96):SeriesAnalysis=>({valueBasis:'availableIntervals',qualityStatus:'unannotated',divisionDecimalPlaces:12,coverage:{expectedIntervals:expected,receivedIntervals:expected,usableIntervals:expected,missingIntervals:0,duplicateIntervals:0,invalidReadings:0,annotatedIntervals:0,unannotatedIntervals:expected,coveredSeconds:expected*900,receivedPercent:'100',usablePercent:'100',status:'complete'},available:{intervalCount:expected,energyKwh:'0',averagePowerKw:'0',maximumPowerKw:'0',peakIntervalEndUtc:'2026-11-27T23:00:00Z'},unannotated:{intervalCount:expected,energyKwh:'0',averagePowerKw:'0',maximumPowerKw:'0',peakIntervalEndUtc:'2026-11-27T23:00:00Z'}});
+test('Slovenian count labels distinguish singular, dual and plural forms', () => {
+ const counts = [0, 1, 2, 3, 4, 5, 11, 12, 21, 101, 102, 103];
+ assert.deepEqual(counts.map(count => countLabel(count, 'record')), [
+  '0 odčitkov', '1 odčitek', '2 odčitka', '3 odčitki', '4 odčitki', '5 odčitkov',
+  '11 odčitkov', '12 odčitkov', '21 odčitkov', '101 odčitek', '102 odčitka', '103 odčitki',
+ ]);
+ assert.equal(countLabel(2, 'chart'), '2 grafa');
+ assert.equal(countLabel(2, 'table'), '2 tabeli');
+ assert.equal(countLabel(3, 'day'), '3 dnevi');
+ assert.equal(countLabel(4, 'range'), '4 obdobja');
+});
+
 test('overview completeness uses both energy directions, actual interval counts and preserves annotations',()=>{
  for(const count of [92,96,100]){const a=series(count),b=series(count);a.coverage.annotatedIntervals=1;const status=energyStatus(a,b);assert.equal(status.complete,true);assert.equal(status.annotated,true);assert.deepEqual(status.details,[]);}
  const a=series(),b=series();Object.assign(b.coverage,{usableIntervals:92,duplicateIntervals:4,status:'partial'});

@@ -1,6 +1,6 @@
 # Osnovna shema za Better Auth
 
-Migracija `0003_auth_core.sql` doda štiri tabele za prijavne uporabnike, račune, seje in potrditvene zapise. Modeli v `src/auth_schema.rs` določajo `BesolarAuthSchema` za pripeto Rust različico Better Auth `1.0.0-alpha.5`, commit `23c89f4e51999fe5767804879c82c60249cf9f84`. Uporabljamo aplikacijske modele, kakor jih podpira uradni primer te različice, ter obstoječi SQLx postopek migracij. Vzporednega sistema migracij knjižnice ne zaganjamo.
+Migracija `0003_auth_core.sql` doda štiri tabele, v katerih hranimo podatke o uporabnikih, njihovih računih in sejah ter zapise za preverjanje. Modeli v `src/authentication/auth_schema.rs` določajo `BesolarAuthSchema` za pripeto Rust različico Better Auth `1.0.0-alpha.5`, commit `23c89f4e51999fe5767804879c82c60249cf9f84`. Uporabljamo aplikacijske modele, kakor jih podpira uradni primer te različice, ter obstoječi SQLx postopek migracij. Vzporednega sistema migracij knjižnice ne zaganjamo.
 
 ## Tabele
 

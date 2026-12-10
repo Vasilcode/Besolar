@@ -8,7 +8,7 @@
  let {data,form}:PageProps=$props();
  let choice=$state<ViewMode>(untrack(()=>data.viewMode));
 </script>
-<svelte:head><title>Profil in pogled | elektrarna.si</title><meta name="description" content="Izbira med Elektrarna Lite in Elektrarna Pro." /></svelte:head>
+<svelte:head><title>Profil in pogled | elektrarna.si</title><meta name="description" content="Izberite pogled Elektrarna Lite ali Elektrarna Pro." /></svelte:head>
 <div class="profile-page">
  <header><a href="/" aria-label="elektrarna.si – nazaj na pregled"><BrandLogo /></a><ThemeToggle /></header>
  <main>
@@ -16,18 +16,18 @@
   <p class="eyebrow">NASTAVITVE</p><h1>Profil in pogled</h1>
   <section class="account" aria-label="Podatki profila">
    {#if data.user}<h2>{data.user.name || 'Uporabniški račun'}</h2><p>{data.user.email}</p>
-   {:else if data.authUnavailable}<h2>Prijave trenutno ni mogoče preveriti</h2><p>Nastavitev pogleda lahko spremeniš tudi medtem. <a href="/prijava">Preveri prijavo</a></p>
-   {:else}<h2>Razvojni predogled</h2><p>Pogled lahko preizkusiš brez prijave. <a href="/prijava">Prijava v račun</a></p>{/if}
+   {:else if data.authUnavailable}<h2>Prijave trenutno ni mogoče preveriti</h2><p>Pogled lahko kljub temu spremenite. <a href="/prijava">Preveri prijavo</a></p>
+   {:else}<h2>Razvojni predogled</h2><p>Oba pogleda lahko preizkusite brez prijave. <a href="/prijava">Prijava v račun</a></p>{/if}
   </section>
   <form method="POST">
-   <fieldset><legend>Kako želiš pregledovati podatke?</legend>
-    <p class="description">Elektrarna Lite pokaže ključne podatke, Elektrarna Pro pa še podrobne analize. Pogled lahko kadarkoli zamenjate.</p>
+   <fieldset><legend>Kateri pogled vam bolj ustreza?</legend>
+    <p class="description">Za hiter pregled izberite Lite, za podrobnejšo analizo pa Pro. Med njima lahko kadar koli preklopite.</p>
     <div class="choices">
-     <label class:selected={choice==='basic'}><input type="radio" aria-label="Elektrarna Lite" name="viewMode" value="basic" bind:group={choice} /><span><strong>Elektrarna Lite</strong><small>Osnovni pregled</small><span class="features">Dnevni pregled in pregled obdobja. Odjem, oddaja in njuna razlika. Pokritost podatkov, tabela meritev in izvoz.</span></span></label>
-     <label class:selected={choice==='pro'}><input type="radio" aria-label="Elektrarna Pro" name="viewMode" value="pro" bind:group={choice} /><span><strong>Elektrarna Pro</strong><small>Podrobne analize</small><span class="features">Vse iz Elektrarna Lite. Dodatno moč in konice, primerjava obdobij, toplotni zemljevid, dnevni profil, trajanje moči ter letni časi. Finančni pregled energije po vaših vnesenih cenah.</span></span></label>
+     <label class:selected={choice==='basic'}><input type="radio" aria-label="Elektrarna Lite" name="viewMode" value="basic" bind:group={choice} /><span><strong>Elektrarna Lite</strong><small>Osnovni pregled</small><span class="features">Za posamezen dan ali daljše obdobje vidite, koliko energije ste prevzeli in oddali ter kakšna je razlika. Preverite lahko, ali kakšna meritev manjka, in prenesete tabelo odčitkov.</span></span></label>
+     <label class:selected={choice==='pro'}><input type="radio" aria-label="Elektrarna Pro" name="viewMode" value="pro" bind:group={choice} /><span><strong>Elektrarna Pro</strong><small>Podrobne analize</small><span class="features">Poleg osnovnega pregleda lahko primerjate obdobja in letne čase. Dnevni profil in toplotni zemljevid pokažeta, kako se odjem in oddaja spreminjata čez dan. Preverite lahko tudi konice, trajanje obremenitve ter strošek prevzema in vrednost oddaje po svojih cenah.</span></span></label>
     </div>
    </fieldset>
-   <p class="storage-note">Izbira se shrani v tem brskalniku. Po shranjevanju se odpre osvežen pregled z izbranim pogledom. Lite in Pro označujeta globino prikaza, ne izbire plačljivega paketa. Podatki in izračuni ostanejo enaki.</p>
+   <p class="storage-note">Ko shranite izbiro, se odpre izbrani pogled. Brskalnik si jo zapomni za naslednji obisk. Izbirate le način prikaza istih podatkov in izračunov. S tem ne naročite plačljivega paketa.</p>
    {#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
    <div class="actions"><Button type="submit">Shrani pogled in odpri pregled</Button><a href="/">Prekliči</a></div>
   </form>

@@ -1,6 +1,6 @@
 # Odsek 9.1-G — računska in prikazna validacija
 
-Stanje 6. 12. 2026: potrjeni obseg 9.1-A–F je preverjen na obstoječi testni zgodovini in ločenih namernih kontrolnih primerih. G ne dodaja podatkov, tarif ali funkcij prihodnjih nadgradenj. Shema in izvorne meritve ostajajo nespremenjene.
+Do 6. 12. 2026 smo dogovorjene funkcije iz odsekov 9.1-A–F preverili na zgodovini testnih meritev in na posebej pripravljenih kontrolnih primerih. G ne dodaja podatkov, tarif ali funkcij prihodnjih nadgradenj. Shema in izvorne meritve ostajajo nespremenjene.
 
 ## Ponovljivi pregledi
 
@@ -103,3 +103,11 @@ Preverjeni so dnevni Lite, 31-dnevni Pro s potrjenima kontrolnima cenama, prehod
 
 
 Končni pregledi razširitve: **118 Rust testov in 93 frontend testov uspešnih**, dva obstoječa izolirana testa baze preskočena; Clippy, Rust fmt in Svelte brez opozoril oziroma napak. Uspeli sta gradnji Node in Vercel. Pro poročilo za 744-dnevno zgodovino ima enak natančen povzetek kot osnovni izvoz ter 25 mesečnih vrstic; podrobni izbor 31 dni je izrecno razkrit. Na lokalni testni bazi je priprava tega primera trajala približno 13 sekund, kar ni produkcijski benchmark.
+
+## Računski pregled pred uvozom Moj Elektro
+
+Primerjava povprečne moči uporabi natančna seštevka energije in trajanje veljavnih meritev. Pri 2 kWh proti 1 kWh v 45 minutah je razlika 1,333333333333 kW. Zgodovinska odstopanja uporabljajo nezaokrožene pragove, mediana nočne osnovne obremenitve pa ohrani natančnost srednjih vrednosti. Finančno jedro preveri pokritje cenovnih obdobij in skladnost neto energije. V zgodovinskem grafu poročila ostanejo vrzeli pri preskočeni pomladni uri in pri nepopolnih urnih meritvah.
+
+Uspelo je 126 Rust testov, vključno s tremi testi na ločeni MySQL bazi, ter 94 testov vmesnika API na strani frontenda. Clippy je končal brez opozoril. Test sočasnega zapisa potrdi, da primerjave, sezone in finance med izračunom ohranijo isti bralni posnetek. Neodvisni izračun iz izvornih odčitkov je preveril 12 obdobij na obeh testnih merilnih mestih, vključno z obema premikoma ure.
+
+Pri pripravi poročila Pro za 25.–27. 11. 2026 so bili vključeni primerjava obdobij, primerjava sezone med leti ter finančni pregled. Pri kontrolnih cenah 0,15 in 0,05 EUR/kWh se je saldo 1,36 EUR ujemal z neodvisnim izračunom. Iz istega pripravljenega poročila so uspeli prenosi CSV, Excel in PDF. Analitika delovne baze je bila izvedena samo z branjem.

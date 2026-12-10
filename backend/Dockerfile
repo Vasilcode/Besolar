@@ -16,6 +16,7 @@ RUN mkdir -p src \
 COPY build.rs ./
 COPY migrations ./migrations
 COPY src ./src
+COPY tests ./tests
 COPY assets ./assets
 EXPOSE 3000
 CMD ["cargo", "run", "--locked"]

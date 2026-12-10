@@ -46,8 +46,8 @@ async function request(path: string, fetcher: Fetcher, signal?: AbortSignal, pay
 	} catch (error) {
 		if (error instanceof ApiError) throw error;
 		if (signal?.aborted) throw error;
-		if (timeout.aborted) throw new ApiError(timeoutMs===8_000?'Backend se ni odzval v osmih sekundah.':'Priprava poročila je trajala predolgo. Poskusite krajši izbor.');
-		throw new ApiError('Povezava z backendom ni na voljo. Preveri, ali strežnik deluje.');
+		if (timeout.aborted) throw new ApiError(timeoutMs===8_000?'Strežnik se ni odzval v osmih sekundah.':'Priprava poročila je trajala predolgo. Izberite krajše obdobje.');
+		throw new ApiError('Povezava s strežnikom ni na voljo. Preverite, ali strežnik deluje.');
 	}
 }
 
@@ -71,7 +71,7 @@ export async function getMeters(fetcher: Fetcher = fetch, signal?: AbortSignal):
 	return data.map((item: unknown) => {
 		if (!isRecord(item) || typeof item.id !== 'number' || !Number.isInteger(item.id)
 			|| item.id < 0 || item.id > 4_294_967_295 || typeof item.name !== 'string' || !item.name.trim()) {
-			throw new ApiError('Merilno mesto mora vsebovati številčni id in neprazno ime name.');
+			throw new ApiError('Pri merilnem mestu manjka veljaven številčni identifikator (id) ali ime (name).');
 		}
 		if (ids.has(item.id)) throw new ApiError('Backend je vrnil podvojene identifikatorje merilnih mest.');
 		ids.add(item.id);
@@ -144,7 +144,7 @@ export async function getDailyMeasurements(
 		|| !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '1000-01-01' || date > '9999-12-30'
 		|| !Number.isFinite(Date.parse(`${date}T00:00:00Z`))
 		|| new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
-		throw new ApiError('Izberi veljavno merilno mesto in datum.');
+		throw new ApiError('Izberite veljavno merilno mesto in datum.');
 	}
 	const data = await request(`/api/meters/${meterId}/measurements?${new URLSearchParams({ date })}`, fetcher, signal);
 	const invalid = () => new ApiError('Odgovor meritev nima pričakovane oblike.');
@@ -200,7 +200,7 @@ function calendarDate(value:unknown):value is string {
 		&& Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0,10)===value;
 }
 export async function getMeterAvailability(meterId:number,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<MeterAvailability>{
-	if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295)throw new ApiError('Izberi veljavno merilno mesto.');
+	if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295)throw new ApiError('Izberite veljavno merilno mesto.');
 	const data=await request(`/api/meters/${meterId}/availability`,fetcher,signal);const bad=()=>new ApiError('Razpoložljivost meritev nima pričakovane oblike.');
 	if(!isRecord(data)||!isRecord(data.meter)||data.meter.id!==meterId||typeof data.meter.name!=='string'||!data.meter.name.trim()||data.timezone!=='Europe/Ljubljana'||data.intervalMinutes!==15||data.timestampMeaning!=='intervalEnd'||!Array.isArray(data.series))throw bad();
 	const types=new Set<string>();
@@ -229,7 +229,7 @@ function parseAnalyticsSummary(value:unknown,start:number,end:number){
 }
 
 export async function getPeriodAnalytics(meterId:number,from:string,to:string,resolution:AnalyticsResolution='day',fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<PeriodAnalytics>{
-	if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||!['hour','day','month'].includes(resolution)||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberi veljavno obdobje do 1096 dni in časovno skupino.');
+	if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||!['hour','day','month'].includes(resolution)||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberite veljavno obdobje do 1096 dni in časovno skupino.');
 	const data=await request(`/api/meters/${meterId}/analytics?${new URLSearchParams({from,to,resolution})}`,fetcher,signal);const bad=()=>new ApiError('Povzetek obdobja nima pričakovane oblike.');
 	if(!isRecord(data)||!isRecord(data.meter)||data.meter.id!==meterId||typeof data.meter.name!=='string'||!data.meter.name.trim()||data.from!==from||data.to!==to||data.resolution!==resolution||data.timezone!=='Europe/Ljubljana'||data.intervalMinutes!==15||data.timestampMeaning!=='intervalEnd'||!isUtcTimestamp(data.startUtc)||!isUtcTimestamp(data.endUtc)||!Array.isArray(data.buckets)||data.buckets.length<1||data.buckets.length>800)throw bad();
 	const parseSummary=parseAnalyticsSummary;
@@ -244,7 +244,7 @@ export async function getPeriodAnalytics(meterId:number,from:string,to:string,re
 }
 
 export async function getPeriodComparison(meterId:number,from:string,to:string,previousFrom:string,previousTo:string,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<PeriodComparison>{
-    if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||!calendarDate(previousFrom)||!calendarDate(previousTo)||to<from||previousTo<previousFrom||[ [from,to],[previousFrom,previousTo] ].some(([a,b])=>(Date.parse(b)-Date.parse(a))/86400000+1>1096))throw new ApiError('Izberi dve veljavni obdobji do 1096 dni.');
+    if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||!calendarDate(previousFrom)||!calendarDate(previousTo)||to<from||previousTo<previousFrom||[ [from,to],[previousFrom,previousTo] ].some(([a,b])=>(Date.parse(b)-Date.parse(a))/86400000+1>1096))throw new ApiError('Izberite dve veljavni obdobji do 1096 dni.');
     const data=await request(`/api/meters/${meterId}/comparison?${new URLSearchParams({from,to,previousFrom,previousTo})}`,fetcher,signal);
     const bad=()=>new ApiError('Primerjava obdobij nima pričakovane oblike.');
     const decimal=(v:unknown)=>typeof v==='string' && /^-?\d+(?:\.\d+)?$/.test(v) && Number.isFinite(Number(v));
@@ -259,7 +259,7 @@ export async function getPeriodComparison(meterId:number,from:string,to:string,p
 }
 
 export async function getTypicalProfile(meterId:number,from:string,to:string,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').TypicalProfile>{
- if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberi veljavno obdobje do 1096 dni.');
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberite veljavno obdobje do 1096 dni.');
  const data=await request(`/api/meters/${meterId}/profile?${new URLSearchParams({from,to})}`,fetcher,signal);
  const bad=()=>new ApiError('Tipičen dnevni profil nima pričakovane oblike.');
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
@@ -282,7 +282,7 @@ export async function getTypicalProfile(meterId:number,from:string,to:string,fet
 }
 
 export async function getDurationCurve(meterId:number,from:string,to:string,thresholdKw='5',fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').DurationCurve>{
- if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!/^\d{1,22}(?:\.\d{1,20})?$/.test(thresholdKw))throw new ApiError('Izberi veljavno obdobje in nenegativen prag v kW.');
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!/^\d{1,22}(?:\.\d{1,20})?$/.test(thresholdKw))throw new ApiError('Izberite veljavno obdobje in nenegativen prag v kW.');
  const d=await request(`/api/meters/${meterId}/duration?${new URLSearchParams({from,to,thresholdKw})}`,fetcher,signal);
  const bad=()=>new ApiError('Krivulja trajanja nima pričakovane oblike.');
  const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
@@ -337,7 +337,7 @@ export async function getDurationCurve(meterId:number,from:string,to:string,thre
 }
 
 export async function getSeasonalAnalytics(meterId:number,from:string,to:string,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').SeasonalAnalytics>{
- if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberi veljavno sezonsko obdobje do 1096 dni.');
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberite veljavno sezonsko obdobje do 1096 dni.');
  const d=await request(`/api/meters/${meterId}/seasons?${new URLSearchParams({from,to})}`,fetcher,signal);const bad=()=>new ApiError('Sezonski pregled nima pričakovane oblike.');
  if(!isRecord(d)||!isRecord(d.meter)||d.meter.id!==meterId||typeof d.meter.name!=='string'||!d.meter.name.trim()||d.from!==from||d.to!==to||d.timezone!=='Europe/Ljubljana'||d.intervalMinutes!==15||!Array.isArray(d.seasons)||d.seasons.length<1||d.seasons.length>13)throw bad();
  const decimal=(v:unknown)=>typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
@@ -360,7 +360,7 @@ export async function getSeasonalAnalytics(meterId:number,from:string,to:string,
 
 export async function getEnergyFinance(meterId:number,from:string,to:string,importPrice:string,exportPrice:string,confirmed:boolean,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').EnergyFinance>{
  const rate=(v:string)=>/^\d{1,6}(?:\.\d{1,6})?$/.test(v);
- if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!rate(importPrice)||!rate(exportPrice)||!confirmed)throw new ApiError('Vnesi obe enotni ceni brez DDV in potrdi veljavnost za celotno obdobje.');
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!rate(importPrice)||!rate(exportPrice)||!confirmed)throw new ApiError('Vnesite obe enotni ceni brez DDV in potrdite, da veljata za celotno obdobje.');
  const d=await request(`/api/meters/${meterId}/finance`,fetcher,signal,{from,to,model:'separateEnergy',priceBasis:'excludingVat',importPriceEurKwh:importPrice,exportPriceEurKwh:exportPrice,flatPricesConfirmed:true});
  const bad=()=>new ApiError('Finančni pregled nima pričakovane oblike.');
  const norm=(s:string)=>{const [w,f='']=s.split('.');return (w.replace(/^0+(?=\d)/,'')||'0')+(f.replace(/0+$/,'')?'.'+f.replace(/0+$/,''):'');};
@@ -379,7 +379,7 @@ export async function getEnergyFinance(meterId:number,from:string,to:string,impo
 }
 
 export async function getFinanceReport(meterId:number,input:import('#lib/types/energy.js').FinanceReportInput,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').FinanceReport>{
- const badInput=()=>new ApiError('Preveri model, potrditve in cenovna obdobja. Cenik mora brez vrzeli pokriti izbrano obdobje.');
+ const badInput=()=>new ApiError('Preverite način obračuna, potrditve in datume veljavnosti cen. Cena mora biti določena za vsak dan izbranega obdobja.');
  const nextDate=(v:string)=>{const d=new Date(`${v}T00:00:00Z`);d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);};
  if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(input.from)||!calendarDate(input.to)||input.to<input.from||(Date.parse(input.to)-Date.parse(input.from))/86400000+1>1096||!['separateEnergy','periodNetting'].includes(input.model)||input.priceBasis!=='excludingVat'||!input.pricesConfirmed||!Array.isArray(input.pricePeriods)||!input.pricePeriods.length||input.pricePeriods.length>48||input.model==='periodNetting'&&(!input.billingPeriodConfirmed||input.pricePeriods.length!==1))throw badInput();
  let next=input.from;
@@ -411,7 +411,7 @@ export async function getFinanceReport(meterId:number,input:import('#lib/types/e
 }
 
 export async function getMeasurementQuality(meterId:number,from:string,to:string,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').QualityReport>{
- if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberi veljavno obdobje do 1096 dni.');
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096)throw new ApiError('Izberite veljavno obdobje do 1096 dni.');
  const d=await request(`/api/meters/${meterId}/quality?${new URLSearchParams({from,to})}`,fetcher,signal);const bad=()=>new ApiError('Pregled kakovosti nima pričakovane oblike.');
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
  if(!isRecord(d)||!isRecord(d.meter)||d.meter.id!==meterId||typeof d.meter.name!=='string'||!d.meter.name.trim()||d.from!==from||d.to!==to||d.timezone!=='Europe/Ljubljana'||d.intervalMinutes!==15||d.timestampMeaning!=='intervalEnd'||d.rangeLimit!==100||!isUtcTimestamp(d.startUtc)||!isUtcTimestamp(d.endUtc)||!Array.isArray(d.series)||d.series.length!==3)throw bad();
@@ -439,7 +439,7 @@ export async function getMeasurementQuality(meterId:number,from:string,to:string
 
 export async function getNightReport(meterId:number,from:string,to:string,startHour=22,endHour=6,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').NightReport>{
  const hour=(n:number)=>Number.isInteger(n)&&n>=0&&n<=23;
- if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!hour(startHour)||!hour(endHour)||startHour===endHour)throw new ApiError('Izberi veljavno obdobje do 1096 dni in različni uri od 0 do 23.');
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>1096||!hour(startHour)||!hour(endHour)||startHour===endHour)throw new ApiError('Izberite veljavno obdobje do 1096 dni in različni uri od 0 do 23.');
  const d=await request(`/api/meters/${meterId}/night?${new URLSearchParams({from,to,startHour:String(startHour),endHour:String(endHour)})}`,fetcher,signal);
  const bad=()=>new ApiError('Nočni pregled nima pričakovane oblike.');
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
@@ -485,7 +485,7 @@ export async function getNightReport(meterId:number,from:string,to:string,startH
 }
 
 export async function getPatternReport(meterId:number,from:string,to:string,fetcher:Fetcher=fetch,signal?:AbortSignal):Promise<import('#lib/types/energy.js').PatternReport>{
- if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>31)throw new ApiError('Za primerjavo s preteklostjo izberi obdobje do 31 dni.');
+ if(!Number.isInteger(meterId)||meterId<1||meterId>4294967295||!calendarDate(from)||!calendarDate(to)||to<from||(Date.parse(to)-Date.parse(from))/86400000+1>31)throw new ApiError('Za primerjavo s preteklimi meritvami izberite obdobje do 31 dni.');
  const d=await request(`/api/meters/${meterId}/patterns?${new URLSearchParams({from,to})}`,fetcher,signal),bad=()=>new ApiError('Primerjava s preteklostjo nima pričakovane oblike.');
  const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
  const decimal=(v:unknown):v is string=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v));
@@ -635,7 +635,7 @@ function parseEnergyReport(d:unknown,meterId:number,from:string,to:string,groupi
 export type ReportFormat='csv'|'xlsx'|'pdf';
 async function downloadResponse(path:string,fetcher:Fetcher,signal:AbortSignal|undefined,payload?:Record<string,unknown>):Promise<Blob>{
  const timeout=AbortSignal.timeout(65000);let response:Response;
- try{response=await fetcher(path,{method:payload?'POST':'GET',headers:{Accept:'*/*',...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),signal:signal?AbortSignal.any([signal,timeout]):timeout,cache:'no-store'});}catch(e){if(signal?.aborted)throw e;throw new ApiError(timeout.aborted?'Priprava prenosa je trajala predolgo.':'Prenosa ni mogoče pridobiti.');}
+ try{response=await fetcher(path,{method:payload?'POST':'GET',headers:{Accept:'*/*',...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),signal:signal?AbortSignal.any([signal,timeout]):timeout,cache:'no-store'});}catch(e){if(signal?.aborted)throw e;throw new ApiError(timeout.aborted?'Priprava prenosa je trajala predolgo.':'Datoteke ni bilo mogoče prenesti.');}
  if(!response.ok){let message=`Prenos ni uspel (HTTP ${response.status}).`;try{const data=await response.json();if(isRecord(data)&&typeof data.error==='string')message=data.error;}catch{}throw new ApiError(message,response.status);}
  const data=await response.arrayBuffer();if(data.byteLength>16*1024*1024)throw new ApiError('Datoteka je prevelika. Izberite krajše obdobje.');return new Blob([data],{type:response.headers.get('content-type')??'application/octet-stream'});
 }

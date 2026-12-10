@@ -56,13 +56,13 @@
 
 <section id="connection-check" aria-labelledby="connection-title" class="connection">
 	<div class="connection-heading">
-		<div><h2 id="connection-title">Povezava z backendom</h2><p>Preverjanje delovanja strežnika in dostopa do merilnih mest.</p></div>
+		<div><h2 id="connection-title">Povezava s strežnikom</h2><p>Tu lahko preverite, ali se strežnik odziva in ali lahko prebere seznam merilnih mest.</p></div>
 		<Button variant="outline" size="sm" onclick={() => void refresh()} disabled={loading}><RefreshCw size={15} />{loading ? 'Preverjam …' : 'Preveri znova'}</Button>
 	</div>
 	<div class="endpoint-grid" aria-live="polite" aria-atomic="true" aria-busy={loading}>
 		<div class="endpoint">
 			<div class="endpoint-title"><h3>Delovanje strežnika</h3><code>GET /api/health</code></div>
-			{#if healthStatus === 'ready'}<p class="result"><span class="status-mark"></span>Strežnik se odziva</p><p class="detail">Status: ok. To še ne potrjuje povezave z MySQL.</p>
+			{#if healthStatus === 'ready'}<p class="result"><span class="status-mark"></span>Strežnik se odziva</p><p class="detail">Strežnik je vrnil odgovor »ok«. Povezavo z bazo preveri naslednja zahteva.</p>
 			{:else if healthStatus === 'error'}<p class="error-label">Preverjanje ni uspelo</p><p class="detail">{healthError}</p>
 			{:else}<p class="detail">{healthStatus === 'loading' ? 'Čakam na odgovor strežnika …' : 'Preverjanje se začne ob odprtju strani.'}</p>{/if}
 		</div>
@@ -71,12 +71,12 @@
 			{#if metersStatus === 'ready'}
 				{#if meters.length}<ul>{#each meters as meter (meter.id)}<li><strong>{meter.name}</strong><span>ID {meter.id}</span></li>{/each}</ul>
 				{:else}<p class="detail">API je vrnil prazen seznam merilnih mest.</p>{/if}
-				<p class="detail">Merilna mesta so prebrana iz MySQL prek Rust API-ja.</p>
+				<p class="detail">Strežnik je seznam merilnih mest prebral iz baze MySQL.</p>
 			{:else if metersStatus === 'error'}<p class="error-label">Merilnih mest ni mogoče naložiti</p><p class="detail">{metersError}</p>
 			{:else}<p class="detail">{metersStatus === 'loading' ? 'Nalagam merilna mesta …' : 'Čakam na preverjanje.'}</p>{/if}
 		</div>
 	</div>
-	<p class="connection-footnote">{checkedAt ? `Zadnje preverjanje ob ${checkedAt}. ` : ''}Zahtevi /api/health in /api/meters se posredujeta Rust backendu. Podatkov ob napaki ne nadomestimo z demo seznamom.</p>
+	<p class="connection-footnote">{checkedAt ? `Zadnje preverjanje ob ${checkedAt}. ` : ''}Strežnik v Rustu odgovori na zahtevi /api/health in /api/meters. Če branje ne uspe, se namesto seznama prikaže obvestilo o napaki.</p>
 </section>
 
 <style>

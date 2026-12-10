@@ -1,6 +1,6 @@
 # Obdelava podatkov in pomnilnik
 
-Rust izvaja pravila in izračun povzetkov na strežniku. SvelteKit skrbi za strežniški izris, obrazce in interaktivni vmesnik. Rust modul `src/energy.rs` nima odvisnosti od Axuma ali baze: iz decimalnih vrednosti izračuna število odčitkov, število oznak kakovosti in maksimum. Vrednosti ostanejo `BigDecimal`, v JSON pa nizi. Pretvorba v JavaScript `number` se uporablja samo za položaje v grafu; tabela in povzetek ohranita natančnost.
+Strežnik v Rustu preveri meritve in izračuna povzetke. SvelteKit skrbi za strežniški izris, obrazce in interaktivni vmesnik. Rust modul `src/calculations/energy.rs` nima odvisnosti od Axuma ali baze: iz decimalnih vrednosti izračuna število odčitkov, število oznak kakovosti in maksimum. Vrednosti ostanejo `BigDecimal`, v JSON pa nizi. Pretvorba v JavaScript `number` se uporablja samo za položaje v grafu; tabela in povzetek ohranita natančnost.
 
 SQLx dnevne meritve bere s tokom `.fetch()`. Zbiralnik sproti polni končni odgovor in povzetke; ne ustvarja dodatnega vektorja vseh podatkovnih vrstic in jih ne razvršča ponovno v Rustu. Končni JSON še vedno vsebuje meritve izbranega dne in se zaradi preverjanja HMAC sestavi v pomnilniku. To ni pretakanje odgovora do brskalnika.
 

@@ -47,7 +47,7 @@ test('HTML instead of JSON produces a readable error', async () => {
 
 test('an unavailable backend produces a connection error', async () => {
 	const fetcher: typeof fetch = async () => { throw new TypeError('fetch failed'); };
-	await assert.rejects(getHealth(fetcher), /Povezava z backendom ni na voljo/);
+	await assert.rejects(getHealth(fetcher), /Povezava s strežnikom ni na voljo/);
 });
 
 type DayFixture = ReturnType<typeof dayFixture>;

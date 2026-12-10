@@ -1,6 +1,6 @@
 # Prijavne poti in posredovanje sej
 
-Rust poveže `BesolarAuthSchema` z Better Auth prek SeaORM adapterja. Adapter uporablja isti SQLx MySQL pool kot energetski API, zato veljajo enake omejitve povezav in nastavitev UTC. SQLx ostaja odgovoren za migracije. Za prijavo sta vključena `EmailPasswordPlugin` in `SessionManagementPlugin`.
+V Rustu povežemo `BesolarAuthSchema` s knjižnico Better Auth prek adapterja SeaORM. Adapter in energetski API uporabljata isti nabor povezav SQLx z bazo MySQL. Zato za oba veljajo iste omejitve števila povezav in ista nastavitev časovnega pasu UTC. SQLx ostaja odgovoren za migracije. Za prijavo sta vključena `EmailPasswordPlugin` in `SessionManagementPlugin`.
 
 ## Dosegljive poti
 
@@ -50,4 +50,4 @@ POST zahteva na API mora imeti JSON, izvor pa se mora ujemati z izvorom spletne 
 
 ## Preverjanje
 
-`cargo test` in `npm run test:api` preverjata nastavitve in podpise, vključno s spremembami gesla v zahtevi, piškotkov, statusa, časa in podpisov. Integracijski test osnovne sheme ostaja v `auth_schema/tests.rs` in se izvaja izključno na namenski testni bazi. Brskalniški preizkus preveri tudi obrazce z JavaScriptom in brez njega, napačno geslo, podvojen račun, odjavo in potek seje. Izvaja se z ločenim Rust strežnikom, produkcijskim SvelteKit buildom in ločeno MySQL bazo, da testni računi ne ostanejo v delovni bazi.
+`cargo test` in `npm run test:api` preverjata nastavitve in podpise, vključno s spremembami gesla v zahtevi, piškotkov, statusa, časa in podpisov. Integracijski test osnovne sheme ostaja v `tests/unit/auth_schema.rs` in se izvaja izključno na namenski testni bazi. Brskalniški preizkus preveri tudi obrazce z JavaScriptom in brez njega, napačno geslo, podvojen račun, odjavo in potek seje. Izvaja se z ločenim Rust strežnikom, produkcijskim SvelteKit buildom in ločeno MySQL bazo, da testni računi ne ostanejo v delovni bazi.

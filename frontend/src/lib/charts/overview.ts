@@ -3,6 +3,23 @@ import {metricLabel} from './daily.ts';
 
 const calendar = new Intl.DateTimeFormat('sl-SI',{timeZone:'UTC',dateStyle:'long'});
 const shortCalendar = new Intl.DateTimeFormat('sl-SI',{timeZone:'UTC',day:'numeric',month:'numeric',year:'numeric'});
+const plurals = new Intl.PluralRules('sl-SI');
+const countForms = {
+ record: { one: 'odčitek', two: 'odčitka', few: 'odčitki', other: 'odčitkov' },
+ day: { one: 'dan', two: 'dneva', few: 'dnevi', other: 'dni' },
+ hour: { one: 'ura', two: 'uri', few: 'ure', other: 'ur' },
+ interval: { one: 'interval', two: 'intervala', few: 'intervali', other: 'intervalov' },
+ range: { one: 'obdobje', two: 'obdobji', few: 'obdobja', other: 'obdobij' },
+ chart: { one: 'graf', two: 'grafa', few: 'grafi', other: 'grafov' },
+ table: { one: 'tabela', two: 'tabeli', few: 'tabele', other: 'tabel' },
+};
+
+export function countLabel(count: number, unit: keyof typeof countForms): string {
+ const form = plurals.select(count);
+ const forms = countForms[unit];
+ const noun = form === 'one' || form === 'two' || form === 'few' ? forms[form] : forms.other;
+ return `${count} ${noun}`;
+}
 
 export function calendarLabel(date:string):string {
  return /^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))?calendar.format(new Date(`${date}T12:00:00Z`)):'Izberite dan';
@@ -18,7 +35,7 @@ export function shortCalendarLabel(date:string):string {
 }
 
 export function balanceExplanation(balance:EnergyBalance|null|undefined,scope:'day'|'period'='day'):string {
- if(!balance?.complete||balance.available.netImportKwh===null)return scope==='day'?'Za razliko celotnega dne potrebujemo vse meritve prevzema in oddaje.':'Za razliko celotnega obdobja potrebujemo vse meritve prevzema in oddaje.';
+ if(!balance?.complete||balance.available.netImportKwh===null)return scope==='day'?'Razliko za ves dan lahko izračunamo, ko imamo vse meritve prevzema in oddaje.':'Za izračun razlike potrebujemo meritve prevzema in oddaje iz celotnega obdobja.';
  return netDifferenceExplanation(balance.available.netImportKwh);
 }
 
@@ -39,8 +56,8 @@ function coverageExplanation(c:Coverage|undefined):string {
  if(!c)return 'Meritve še niso na voljo.';
  const parts:string[]=[];
  if(c.missingIntervals)parts.push(missingLabel(c.missingIntervals));
- if(c.duplicateIntervals)parts.push(`Podvojeni intervali: ${c.duplicateIntervals}; izločeni iz seštevka.`);
- if(c.invalidReadings)parts.push(`Neveljavni zapisi: ${c.invalidReadings}; izločeni iz seštevka.`);
+ if(c.duplicateIntervals)parts.push(`Podvojeni intervali: ${c.duplicateIntervals}. Teh v seštevku ne upoštevamo.`);
+ if(c.invalidReadings)parts.push(`Neveljavni zapisi: ${c.invalidReadings}. Teh v seštevku ne upoštevamo.`);
  if(!parts.length&&c.usableIntervals<c.expectedIntervals)parts.push('Del meritev ni uporaben za seštevek.');
  return parts.join(' ');
 }

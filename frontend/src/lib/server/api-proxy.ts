@@ -67,6 +67,6 @@ export async function proxyApi(request: Request, path: string, options: {
 		}
 		return new Response(new Uint8Array(body), { status: response.status, headers: resultHeaders });
 	} catch {
-		return Response.json({ error: 'Odgovora Rust backenda ni mogoče varno preveriti ali pridobiti.' }, { status: 502 });
+		return Response.json({ error: 'Odgovora strežnika ni bilo mogoče pridobiti ali preveriti njegove pristnosti.' }, { status: 502 });
 	}
 }

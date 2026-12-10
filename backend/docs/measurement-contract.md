@@ -1,6 +1,6 @@
 # Podatki in računska pravila elektrarna.si
 
-Pregled odseka 1 je bil izveden 1. decembra 2026 na lokalni testni bazi. Določa pomen meritev, časovne meje in pravila za naslednji odsek računskega jedra. Potrditev uporabnika določa, da je izvorna časovna značka konec 15-minutnega intervala. Pregled baze je bil izveden v transakciji samo za branje; izvornih meritev in uporabljenih migracij ne spreminja.
+V odseku 1 smo 1. decembra 2026 pregledali lokalno testno bazo ter opredelili pomen meritev, časovne meje in pravila za izvedbo računskega jedra v naslednjem odseku. Uporabnik je potrdil, da izvorna časovna značka označuje konec 15-minutnega intervala. Pregled baze je bil izveden v transakciji samo za branje; izvornih meritev in uporabljenih migracij ne spreminja.
 
 ## Dokazi in ponovitev pregleda
 

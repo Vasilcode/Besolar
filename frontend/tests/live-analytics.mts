@@ -124,7 +124,27 @@ for(const meter of meters) {
  const comparison=await getPeriodComparison(meter.id,last,last,first,first,fetcher);
  const [a,b]=await Promise.all([getPeriodAnalytics(meter.id,last,last,'day',fetcher),getPeriodAnalytics(meter.id,first,first,'day',fetcher)]);
  assert.equal(comparison.sameDuration,Date.parse(a.endUtc)-Date.parse(a.startUtc)===Date.parse(b.endUtc)-Date.parse(b.startUtc));
- for(const m of comparison.metrics)if(m.current!==null&&m.previous!==null)assert.equal(fixed(m.change!.difference),fixed(m.current)-fixed(m.previous));
+ for (const m of comparison.metrics) {
+  if (m.current === null || m.previous === null) continue;
+  const change = m.change!;
+  if (m.key === 'averagePower') {
+   const current = a.summary.series[0].analysis!;
+   const previous = b.summary.series[0].analysis!;
+   const currentSeconds = BigInt(current.coverage.coveredSeconds);
+   const previousSeconds = BigInt(previous.coverage.coveredSeconds);
+   const baseline = fixed(previous.available.energyKwh!) * currentSeconds;
+   const delta = fixed(current.available.energyKwh!) * previousSeconds - baseline;
+   const difference = rounded(delta * 3600n, currentSeconds * previousSeconds * 10n**8n) * 10n**8n;
+   assert.equal(fixed(change.difference), difference);
+   if (baseline > 0) {
+    assert.equal(fixed(change.percentChange!), rounded(delta * 100n * 10n**12n, baseline) * 10n**8n);
+   } else {
+    assert.equal(change.percentChange, null);
+   }
+  } else {
+   assert.equal(fixed(change.difference), fixed(m.current) - fixed(m.previous));
+  }
+ }
  console.log(`PASS meter ${meter.id}: historical day/month/year totals and comparison`);
 }
 assert.ok(cases>0,'No meter contains test measurements.');

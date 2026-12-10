@@ -1,25 +1,22 @@
-mod analytics;
-mod auth;
-pub mod auth_schema;
-mod config;
-mod db;
-use backend::energy;
-mod handlers;
-mod integrity;
-mod measurements;
-mod migrations;
-mod models;
-mod report_api;
-mod report_bundle_api;
+mod authentication;
+mod infrastructure;
+mod measurement_api;
+#[path = "reporting/http/mod.rs"]
+mod report_http;
 
 use axum::{
     Extension, Router, middleware,
     routing::{get, post},
 };
 
-use crate::config::Config;
-use crate::handlers::{health, list_meters};
-use crate::measurements::list_measurements;
+use authentication::{auth, integrity};
+use infrastructure::{config::Config, db, migrations};
+use measurement_api::{
+    analytics,
+    handlers::{health, list_meters},
+    measurements::list_measurements,
+};
+use report_http::{report_api, report_bundle_api};
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {

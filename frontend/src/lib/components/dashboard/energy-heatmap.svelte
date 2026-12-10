@@ -14,7 +14,7 @@
  let historyEnabled=$state(false),historyLoading=$state(false),historyError=$state(''),historyRetry=$state(0);
  let history=$state.raw<PatternReport|null>(null);
  let historyDays=$derived(new Map(history?.days.map(d=>[d.date,d])??[]));
- const historyLabels={above:'nad primerjalnim razponom',below:'pod primerjalnim razponom',withinRange:'v razponu metode',incompleteCurrent:'nepopolne meritve',insufficientHistory:'premalo zgodovine',nonexistentHour:'ura ne obstaja',compared:'primerjava je na voljo'};
+ const historyLabels={above:'nad primerjalnim razponom',below:'pod primerjalnim razponom',withinRange:'v primerjalnem razponu',incompleteCurrent:'nepopolne meritve',insufficientHistory:'premalo zgodovine',nonexistentHour:'ura ne obstaja',compared:'primerjava je na voljo'};
  const historical=(date:string,hour:number)=>historyDays.get(date)?.hours[hour][direction];
  let window = $derived(heatmapWindow(from,to,anchor||to));
  let rows = $derived(result ? heatmapRows(result,direction) : []);
@@ -28,7 +28,7 @@
  const hourLabel=(cell:HeatCell)=>`${localTime(cell.startUtc,true)} – ${localTime(cell.endUtc,true)}`;
  function description(cell:HeatCell,date:string,hour:number){
   const h=historyEnabled?historical(date,hour):null;
-  return `${label}, ${dayLabel(date)}, ${hourLabel(cell)}: ${cell.value===null?'ni uporabnih meritev':decimalLabel(cell.value)+' kWh'}. ${cell.coverage.usableIntervals}/${cell.coverage.expectedIntervals} intervalov. ${cell.coverage.annotatedIntervals} z oznako kakovosti.${h?` Zgodovinska primerjava: ${historyLabels[h.status]}.`:``}`;
+  return `${label}, ${dayLabel(date)}, ${hourLabel(cell)}: ${cell.value===null?'ni uporabnih meritev':decimalLabel(cell.value)+' kWh'}. Uporabni intervali: ${cell.coverage.usableIntervals} od ${cell.coverage.expectedIntervals}. Intervali z oznako kakovosti: ${cell.coverage.annotatedIntervals}.${h?` Zgodovinska primerjava: ${historyLabels[h.status]}.`:``}`;
  }
  function move(event:KeyboardEvent,cell:HeatCell){
   const index=cells.findIndex(c=>c.key===cell.key);
@@ -80,10 +80,10 @@
    <Button variant="outline" disabled={loading||window.to>=to} onclick={()=>anchor=shiftDate(window.to,31)}>Naslednji dnevi</Button>
   </div>
  </div>
- <label class="history-toggle"><input type="checkbox" bind:checked={historyEnabled}/><span>Označi odstopanja od lastne zgodovine</span></label>
- {#if historyEnabled}<div aria-live="polite">{#if historyLoading}<p class="hint">Preverjam odstopanja glede na osem predhodnih tednov …</p>{:else if historyError}<div class="message" role="alert"><p>{historyError}</p><Button variant="outline" onclick={()=>historyRetry++}>Poskusi primerjavo znova</Button></div>{:else if history}<p class="hint">↑ nad razponom metode · ↓ pod razponom metode. Osnova: {history.referenceFrom}–{history.referenceTo}, isti dnevi tedna in iste lokalne ure. Odsotna oznaka sama ne pomeni popolnih ali običajnih meritev.</p>{/if}</div>{/if}
+ <label class="history-toggle"><input type="checkbox" bind:checked={historyEnabled}/><span>Označi odstopanja od preteklih meritev</span></label>
+ {#if historyEnabled}<div aria-live="polite">{#if historyLoading}<p class="hint">Preverjam odstopanja glede na osem predhodnih tednov …</p>{:else if historyError}<div class="message" role="alert"><p>{historyError}</p><Button variant="outline" onclick={()=>historyRetry++}>Poskusi primerjavo znova</Button></div>{:else if history}<p class="hint">Puščica ↑ pomeni, da je moč nad primerjalnim razponom, ↓ pa, da je pod njim. Za primerjavo uporabimo iste ure na isti dan v tednu v obdobju {history.referenceFrom}–{history.referenceTo}. Polje je lahko brez puščice tudi takrat, ko za primerjavo ni dovolj podatkov.</p>{/if}</div>{/if}
  <p class="range">{dayLabel(window.from)} – {dayLabel(window.to)}</p>
- <p class="hint">En kvadratek predstavlja energijo ene ure. Naenkrat prikažemo največ 31 dni iz izbranega obdobja; za starejše dni uporabi »Prejšnji dnevi«. Modri odtenki pomenijo manj, rumeni, oranžni in rdeči pa več energije. Rdeča tukaj ne pomeni napake. Barvna lestvica velja samo za trenutno prikazane dni in izbrano smer.</p>
+ <p class="hint">Vsako polje prikazuje energijo v eni uri. Naenkrat vidite največ 31 dni. Za starejše meritve izberite »Prejšnji dnevi«. Modra pomeni manj energije, rumena, oranžna in rdeča pa vse več. Lestvica se prilagodi prikazanim dnem in izbrani smeri.</p>
  <div aria-live="polite">{#if loading}<p class="message">Nalagam urne povzetke …</p>{:else if error}<div class="message" role="alert"><p>{error}</p><Button variant="outline" onclick={()=>retry+=1}>Poskusi znova</Button></div>{/if}</div>
  {#if result}
   <div class="legend" aria-label="Barvna lestvica">
@@ -93,7 +93,7 @@
    <span><i class="cell partial" data-level="2"></i>Delna pokritost</span>
    <span><i class="quality-dot"></i>Oznaka kakovosti</span>
   </div>
-  <p class="hint">Za vrednost izberi kvadratek. S tipkovnico uporabi Tab za vstop in puščice za premikanje. Na manjšem zaslonu zemljevid pomakni vodoravno.</p>
+  <p class="hint">Izberite polje, da vidite urno vrednost. S tipko Tab se pomaknete na zemljevid, s puščicami pa med polji. Na manjšem zaslonu lahko zemljevid pomaknete levo ali desno.</p>
   <div class="scroll" role="region" aria-label="Toplotni zemljevid po dnevih in urah">
    <div class="matrix">
     <div class="row heading"><span class="day">Dan / ura</span>{#each hours as hour}<span>{String(hour).padStart(2,'0')}</span>{/each}</div>
@@ -120,12 +120,12 @@
     <p>{hourLabel(selected)}</p>
     <strong class="value">{selected.value===null?'Ni uporabnih meritev':`${decimalLabel(selected.value)} kWh`}</strong>
     <p>Uporabni intervali: {selected.coverage.usableIntervals}/{selected.coverage.expectedIntervals}. Prejeti intervali: {selected.coverage.receivedIntervals}/{selected.coverage.expectedIntervals}. Oznake kakovosti: {selected.coverage.annotatedIntervals}.</p>
-    {#if selectedHistory}<p class="history-detail">Zgodovinska primerjava: {historyLabels[selectedHistory.status]}. Mediana: {metricLabel(selectedHistory.referencePowerKw)} kW; razlika: {metricLabel(selectedHistory.differencePowerKw)} kW; {selectedHistory.referenceSampleDays}/8 preteklih dni.{#if selectedContext?.repeated} Primerjava zajema obe ponovitvi te lokalne ure skupaj.{/if}</p>{/if}
-    {#if selected.coverage.status==='partial'}<p>Delna pokritost: prikazana je vsota razpoložljivih uporabnih intervalov, brez dopolnjevanja manjkajočih vrednosti.</p>{/if}
+    {#if selectedHistory}<p class="history-detail">Primerjava s preteklimi meritvami: {historyLabels[selectedHistory.status]}. Mediana: {metricLabel(selectedHistory.referencePowerKw)} kW. Razlika: {metricLabel(selectedHistory.differencePowerKw)} kW. Uporabljeni dnevi iz preteklih tednov: {selectedHistory.referenceSampleDays} od 8.{#if selectedContext?.repeated} Primerjava zajema obe ponovitvi te lokalne ure skupaj.{/if}</p>{/if}
+    {#if selected.coverage.status==='partial'}<p>Za to uro nimamo vseh uporabnih meritev. Seštevek zajema le intervale z uporabnimi odčitki.</p>{/if}
     {#if selected.coverage.annotatedIntervals>0}<p>Označene meritve so vključene. Pomen oznak kakovosti še ni potrjen.</p>{/if}
-   {:else}<p>Izberi uro za natančno energijo in podatke o pokritosti.</p>{/if}
+   {:else}<p>Izberite uro, da vidite količino energije in število uporabnih meritev.</p>{/if}
   </div>
-  <p class="hint">Lokalni čas Europe/Ljubljana. Jeseni je ponovljena ura razdeljena na dve polji z različnima odmikoma GMT. Spomladi neobstoječa ura vsebuje pomišljaj in ne šteje kot manjkajoča meritev. Podatki izvirajo iz 15-minutnih intervalov; vsote po urah izračuna Rust.</p>
+  <p class="hint">Ure so prikazane po lokalnem času (Europe/Ljubljana). Jeseni ima vsaka ponovitev ure svoje polje s pripadajočim odmikom od GMT. Spomladi pomišljaj označuje preskočeno uro, za katero meritev ne pričakujemo. Urne vsote izračuna strežnik v Rustu iz 15-minutnih meritev.</p>
  {/if}
 </div>
 <style>
