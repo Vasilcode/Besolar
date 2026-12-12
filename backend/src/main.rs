@@ -1,6 +1,8 @@
 mod authentication;
+mod electricity_bills;
 mod infrastructure;
 mod measurement_api;
+mod moj_elektro;
 #[path = "reporting/http/mod.rs"]
 mod report_http;
 
@@ -10,16 +12,27 @@ use axum::{
 };
 
 use authentication::{auth, integrity};
-use infrastructure::{config::Config, db, migrations};
+use infrastructure::{analytics_cache::AnalyticsCache, config::Config, db, migrations, telemetry};
 use measurement_api::{
-    analytics,
+    access, analytics,
     handlers::{health, list_meters},
     measurements::list_measurements,
 };
 use report_http::{report_api, report_bundle_api};
 
+fn init_tracing() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("backend=info,warn"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(true)
+        .init();
+}
+
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    init_tracing();
+
     let env_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".env");
     if env_path.exists() {
         dotenvy::from_path(env_path).map_err(|_| {
@@ -45,18 +58,40 @@ async fn main() -> std::io::Result<()> {
         return Ok(());
     }
 
-    let auth_router = auth::router(&config, pool.clone())
+    let session_auth = auth::build(&config, pool.clone())
         .await
         .map_err(std::io::Error::other)?;
-    let app = Router::new()
-        .route("/api/health", get(health))
-        .route("/api/meters", get(list_meters))
+    let imports = moj_elektro::MojElektro::from_env(pool.clone()).map_err(std::io::Error::other)?;
+    let app = application(&config, pool, session_auth, imports.clone())?;
+    let host = config.backend_host;
+    let port = config.backend_port;
+    let listener = tokio::net::TcpListener::bind((host, port)).await?;
+    imports.start_scheduler();
+
+    println!("Backend: http://{host}:{port}");
+
+    axum::serve(listener, app).await
+}
+
+fn application(
+    config: &Config,
+    pool: sqlx::MySqlPool,
+    session_auth: auth::SessionAuth,
+    imports: moj_elektro::MojElektro,
+) -> std::io::Result<Router> {
+    let auth_router = auth::router(config, session_auth.clone());
+    let cache = AnalyticsCache::new(config.redis.clone())
+        .map_err(|_| std::io::Error::other("Predpomnilnika Redis ni mogoče nastaviti."))?;
+    let meters = Router::new()
         .route("/api/meters/{id}/measurements", get(list_measurements))
         .route(
             "/api/meters/{id}/availability",
             get(analytics::availability),
         )
-        .route("/api/meters/{id}/analytics", get(analytics::analytics))
+        .route(
+            "/api/meters/{id}/analytics",
+            get(analytics::cached_analytics),
+        )
         .route("/api/meters/{id}/quality", get(analytics::quality))
         .route("/api/meters/{id}/patterns", get(analytics::patterns))
         .route("/api/meters/{id}/insights", get(analytics::insights))
@@ -83,19 +118,31 @@ async fn main() -> std::io::Result<()> {
         .route("/api/meters/{id}/seasons", get(analytics::seasons))
         .route("/api/meters/{id}/duration", get(analytics::duration_curve))
         .route("/api/meters/{id}/comparison", get(analytics::comparison))
+        .route_layer(middleware::from_fn_with_state(
+            pool.clone(),
+            access::authorize_meter,
+        ))
+        .route("/api/meters", get(list_meters))
+        .with_state(pool.clone());
+    let account_api = meters
+        .layer(Extension(cache))
+        .merge(imports.routes())
+        .merge(electricity_bills::routes(pool))
         .layer(Extension(config.api_hmac_key.clone()))
-        .with_state(pool)
+        .route_layer(middleware::from_fn_with_state(
+            access::Access {
+                auth: session_auth,
+                demo_enabled: config.demo_meters_enabled,
+            },
+            access::identify,
+        ));
+    Ok(Router::new()
+        .route("/api/health", get(health))
+        .merge(account_api)
         .nest("/api/auth", auth_router)
         .layer(middleware::from_fn_with_state(
             config.api_hmac_key.clone(),
             integrity::sign_response,
-        ));
-
-    let host = config.backend_host;
-    let port = config.backend_port;
-    let listener = tokio::net::TcpListener::bind((host, port)).await?;
-
-    println!("Backend: http://{host}:{port}");
-
-    axum::serve(listener, app).await
+        ))
+        .layer(middleware::from_fn(telemetry::track)))
 }

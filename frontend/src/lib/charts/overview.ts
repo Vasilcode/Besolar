@@ -70,6 +70,8 @@ export function energyStatus(imported:SeriesAnalysis|null|undefined,exported:Ser
  const known=flows.every(s=>s.value);
  return {
   complete,empty,
+  needsAttention:flows.some(s=>s.value && s.value.coverage.status!=='complete'),
+  hasMissing:flows.some(s=>(s.value?.coverage.missingIntervals??0)>0),
   headline:!known?'Stanja meritev trenutno ni mogoče potrditi.':complete?`Za ${noun} so na voljo vse pričakovane meritve prevzema in oddaje.`:empty?`Za ${noun} ni uporabnih meritev prevzema ali oddaje.`:scope==='day'?'Dnevni seštevek je nepopoln.':'Seštevek izbranega obdobja je nepopoln.',
   details:complete?[]:flows.filter(s=>s.value?.coverage.status!=='complete').map(s=>`${s.label}: ${coverageExplanation(s.value?.coverage)}`),
   annotated:flows.some(s=>(s.value?.coverage.annotatedIntervals??0)>0)

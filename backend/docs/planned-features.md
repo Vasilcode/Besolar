@@ -62,6 +62,30 @@ Uporabniku brez dostopa do portala ali izvožene datoteke ponudimo »Vnesi podat
 2. **Uvoz datoteke z meritvami.** Na istem postopku uvoza pripravimo nalaganje uradnega izvoza. Z uporabniki, ki API žetona še niso uporabljali, preverimo, ali sami najdejo pravi izvoz in razumejo, katere meritve so uvozili.
 3. **Vnos z računa za elektriko.** Dodamo ročni vnos in pregled obračunskih obdobij. Na podlagi preizkusa se odločimo o samodejnem branju PDF-ja ali fotografije.
 
+### Izvedba ročnega vnosa računov
+
+V profilu je pod **Dodaj podatke** možnost **Vnesi račun za elektriko**. Uporabnik vnese obračunsko obdobje, skupni znesek in po želji obračunano energijo. Seznam omogoča urejanje in brisanje. Če se obdobje in znesek ujemata z drugim računom istega uporabnika, aplikacija pred shranjevanjem prikaže opozorilo in omogoči izrecno potrditev.
+
+Računi so vezani na uporabnika in shranjeni ločeno od intervalnih meritev. Zadnja dva računa primerjamo, kadar se obdobji ne prekrivata. Prikažemo razliko v evrih in dolžino obeh obdobij. Zneski so zapisani na dve decimalni mesti, obračunana energija pa ohrani do 12 decimalnih mest.
+
+### Izvedba povezave prek API-ja
+
+V profilu je povezava **Poveži Moj Elektro**. Po preverjanju EIMM in žetona se v ozadju uvozi zadnjih sedem zaključenih dni. Za izbrano merilno mesto lahko pozneje uvozimo do 1096 dni, po največ 14 dni na zahtevo ponudniku. Zapisujemo potek in število odčitkov. Ponovitev ohrani eno vrstico za vsako kombinacijo mesta, registra in časa ter posodobi odčitek po zadnjem uspešnem prenosu. Pri neuspelem delu uvoza ostanejo prejšnji deli na voljo. Odklop ustavi načrtovane prenose in odstrani shranjeni žeton. Že uvožene meritve ostanejo v računu.
+
+Migracija `0004_moj_elektro.sql` uvede lastništvo merilnih mest in evidenco povezav. Rust preveri lastnika pred branjem ali izvozom podatkov. Okolje izbere `MOJ_ELEKTRO_ENVIRONMENT` (`production` ali `test`). Za samodejno osveževanje se v okolje Rust backenda nastavi `MOJ_ELEKTRO_ENCRYPTION_KEY`, ločen naključni 32-bajtni ključ v šestnajstiškem zapisu. Žetoni so šifrirani z AES-256-GCM in vezani na merilno mesto. Po menjavi ključa je treba shranjene povezave ponovno potrditi. V javni postavitvi naj bo `DEMO_METERS_ENABLED=false`. Razvojni Docker Compose privzeto dovoljuje dostop do vzorčnih podatkov brez prijave.
+
+Preizkus na ločeni MySQL bazi uporablja začasni strežnik z odgovori v dokumentirani obliki Moj Elektro. Pokriva povezavo, lastništvo, natančne decimalke, ponovno branje, samodejno osveževanje in odklop. Za potrditev dejanskega odgovora in časovnih meja na produkcijskem API-ju je potreben preizkus z veljavnim žetonom in upravičenim merilnim mestom. Do takrat neznane oznake kakovosti hranimo v izvorni obliki.
+
+### Izvedba uvoza iz datoteke
+
+V profilu je pod **Dodaj podatke** možnost **Naloži datoteko z meritvami**. Uvoz uporablja sejo Elektrarna.si. Podprta oblika je izvorni 15-minutni CSV s stolpci EIMM, GSRN MM in časovno značko ter vsaj eno od meritev A+, A− ali P+. Podpremo kodiranje UTF-8 z oznako BOM ali brez nje ter vejico in podpičje kot ločili. Dovoljen je en EIMM in GSRN na datoteko, do 12 MiB in do 1096 dni. Primer oblike je objavljen v [poročilu Agencije za energijo, str. 156](https://www.agen-rs.si/documents/10926/38704/Poro%C4%8Dilo_o_stanju_v%20energetiki_v_Sloveniji_za%20leto%202023_Agencija_za%20energijo.pdf#page=156).
+
+Predogled pokaže obdobje med prvim in zadnjim dnevom zaznanih intervalov ter pokritost vsake prepoznane serije. Prazne celice ostanejo vrzeli. Enaki odčitki se upoštevajo enkrat. Ob nasprotujočih odčitkih je prikazana številka vrstice. Čas brez odmika beremo v `Europe/Ljubljana`. Obe ponovitvi jesenske ure brez odmika razločimo samo pri dveh popolnih zaporedjih četrturnih oznak v kronološkem vrstnem redu. Dvoumne vrstice izpustimo in navedemo njihovo število. Vrednosti ostanejo decimalne, izvorne časovne oznake pa ostanejo zabeležene.
+
+Potrditev je vezana na račun, nespremenjene bajte datoteke in desetminutno veljavnost predogleda. CSV se po preverjanju shrani v eni transakciji, izvorna datoteka se trajno ne hrani. Merilno mesto iz datoteke je v pregledih označeno kot ločen vir. Ponavljanje uvoza istega mesta posodobi obstoječe odčitke datotečnega vira. Podatki povezave prek API-ja ohranijo svojo ločeno evidenco in urnik osveževanja.
+
+Produkcijska Docker slika za SvelteKit nastavi `BODY_SIZE_LIMIT=12M`. Enako vrednost je treba določiti pri ročnem zagonu adapterja Node. Pri namestitvi na Vercel so za večje izvoze pomembne omejitve telesa zahteve. [Omejitev velikosti zahtev na Vercelu](https://vercel.com/docs/functions/limitations#request-body-size)
+
 ## Predlog odseka 9.1
 
 Pregled enajstih priloženih kategorij s skupno 136 vrsticami predlogov in integracij, njihovo vrednotenje in odvisnosti so zapisani v [načrtu odseka 9.1](section-9-1-plan.md). Tretja različica z dne 5. 12. 2026 po uporabnikovi odločitvi omejuje trenutno izvedbo na korake 9.1-A–G, ki uporabljajo obstoječe meritve: kakovost, nočni odjem, osnovno obremenitev, zgodovinska odstopanja, konice, ugotovitve in poročila/izvoz. Obstoječe finance ostanejo vezane na dejansko vnesene cene. Predlogi z manjkajočimi podatki so ohranjeni samo za prihodnje nadgradnje. Izvedeni in preverjeni so koraki 9.1-A (kakovost in razpoložljivost), 9.1-B (nočni odjem in ocenjena osnovna omrežna obremenitev), 9.1-C (zgodovinski vzorci in odstopanja), 9.1-D (konice in trajanje obremenitve), 9.1-E (preverljive ugotovitve), 9.1-F (poročila in izvoz) in 9.1-G (skupna računska in prikazna validacija). Potrjeni trenutni obseg 9.1-A–G je zaključen. Stanje: 6. 12. 2026.

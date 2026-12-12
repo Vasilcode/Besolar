@@ -7,8 +7,9 @@ edition = "2024"
 bigdecimal = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 axum = "0.8"
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
+csv = "1.4"
 dotenvy = "0.15.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -22,6 +23,19 @@ sha2 = "0.10"
 hex = "0.4"
 rust_xlsxwriter = "=0.105.0"
 tempfile = "3"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+ring = "0.17"
+zeroize = "1"
+redis = { version = "1.8.4", default-features = false, features = ["connection-manager", "tokio-rustls-comp"] }
+lopdf = { version = "0.48", default-features = false }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+
+# `strip = "debuginfo"` (the Cargo default) corrupts the sqlx proc-macro dylib
+# with the current macOS toolchain, so keep stripping disabled for release builds.
+[profile.release]
+strip = "none"
+lto = "thin"

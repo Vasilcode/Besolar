@@ -1,7 +1,26 @@
 use super::reports::{Grouping, ReportData, ReportSeries, ReportSummary};
 use bigdecimal::{BigDecimal, RoundingMode};
+use chrono::{DateTime, NaiveDate};
+use chrono_tz::Europe::Ljubljana;
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, FormatAlign, Workbook, Worksheet, XlsxError};
 use std::str::FromStr;
+
+const COVER_STYLE: &str = r#"<style>
+    .report-cover { break-after:page; page-break-after:always; color:#243C2F; }
+    .report-cover .cover-brand { border-top:5pt solid #536F2F; padding-top:17pt; margin:0; font-size:17pt; font-weight:bold; }
+    .report-cover .cover-title { font-size:36pt; line-height:1.04; margin:62pt 0 11pt; }
+    .report-cover .cover-edition { font-size:13pt; margin:0; color:#536F2F; font-weight:bold; }
+    .report-cover .cover-meta { margin:33pt 0 27pt; }
+    .report-cover .cover-meta th, .report-cover .cover-meta td { text-align:left; padding:9pt 0; border-bottom:0.6pt solid #CAD5BF; }
+    .report-cover .cover-meta th { width:27%; color:#5E6B60; font-weight:normal; }
+    .report-cover .cover-meta td { font-weight:bold; }
+    .report-cover .cover-summary-title { font-size:14pt; margin:0 0 10pt; }
+    .report-cover .cover-summary { background:#DDE7CE; }
+    .report-cover .cover-summary td { text-align:left; padding:13pt 10pt; border:0; }
+    .report-cover .cover-summary td + td { border-left:0.6pt solid #CAD5BF; }
+    .report-cover .cover-value { display:block; font-size:17pt; font-weight:bold; margin-top:5pt; overflow-wrap:anywhere; }
+    .report-cover .cover-quality { color:#5E6B60; margin:10pt 0 0; font-size:10pt; }
+</style>"#;
 
 pub fn escape_html(v: &str) -> String {
     v.replace('&', "&amp;")
@@ -25,6 +44,61 @@ fn quantity(value: Option<&str>, unit: &str) -> String {
         .map(|v| format!("{} {unit}", number(Some(v))))
         .unwrap_or_else(|| "Ni podatka".into())
 }
+fn cover_date(date: &str) -> String {
+    NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map(|date| date.format("%-d. %-m. %Y").to_string())
+        .unwrap_or_else(|_| escape_html(date))
+}
+
+fn cover_html(report: &ReportData) -> String {
+    let edition = report.edition.as_ref().map_or_else(String::new, |edition| {
+        format!("<p class='cover-edition'>{}</p>", edition.profile.title())
+    });
+    let period = if report.from == report.to {
+        cover_date(&report.from)
+    } else {
+        format!("{} do {}", cover_date(&report.from), cover_date(&report.to))
+    };
+    let generated = DateTime::parse_from_rfc3339(&report.generated_at_utc)
+        .map(|date| {
+            date.with_timezone(&Ljubljana)
+                .format("%-d. %-m. %Y ob %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| escape_html(&report.generated_at_utc));
+    let summary = &report.summary;
+    let quality = if summary.import.energy_kwh.is_none() && summary.export.energy_kwh.is_none() {
+        "V izbranem obdobju ni uporabnih meritev."
+    } else if summary.net_import_kwh.is_some() {
+        "Meritve prevzema in oddaje pokrivajo celotno obdobje."
+    } else {
+        "Seštevki zajemajo uporabne meritve. Za del obdobja podatki manjkajo ali niso uporabni."
+    };
+    format!(
+        r#"<section class="report-cover">
+            <p class="cover-brand">elektrarna.si</p>
+            <h1 class="cover-title">Poročilo o<br>električni energiji</h1>
+            {edition}
+            <table class="cover-meta"><tbody>
+                <tr><th>Merilno mesto</th><td>{}</td></tr>
+                <tr><th>Obdobje</th><td>{period}</td></tr>
+                <tr><th>Pripravljeno</th><td>{generated}</td></tr>
+            </tbody></table>
+            <h2 class="cover-summary-title">Izmenjava z omrežjem</h2>
+            <table class="cover-summary"><tbody><tr>
+                <td>Prevzem iz omrežja<span class="cover-value">{}</span></td>
+                <td>Oddaja v omrežje<span class="cover-value">{}</span></td>
+                <td>Razlika prevzem - oddaja<span class="cover-value">{}</span></td>
+            </tr></tbody></table>
+            <p class="cover-quality">{quality}</p>
+        </section>"#,
+        escape_html(&report.meter.name),
+        quantity(summary.import.energy_kwh.as_deref(), "kWh"),
+        quantity(summary.export.energy_kwh.as_deref(), "kWh"),
+        quantity(summary.net_import_kwh.as_deref(), "kWh")
+    )
+}
+
 fn series_rows(s: &ReportSummary) -> String {
     let mut out = String::new();
     for (name, v) in [
@@ -138,8 +212,11 @@ pub fn report_html(r: &ReportData) -> String {
     let name = escape_html(&r.meter.name);
     let s = &r.summary;
     let mut out = String::from(
-        "<!doctype html><html lang='sl'><head><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:10.5pt;line-height:1.5;color:#243C2F}h1{font-size:24pt;margin:18px 0 10px}h2{font-size:14pt;margin:25px 0 10px}.brand{font-size:18pt;font-weight:bold}.muted,.small,small{color:#5E6B60}.small,small{font-size:9pt}.meta{margin:8px 0 20px}.summary{margin:20px 0;width:100%}.summary th{font-weight:normal}.big{font-size:20pt;font-weight:bold}table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{padding:10px 8px;text-align:right;border-bottom:1px solid #CAD5BF;vertical-align:middle;overflow-wrap:anywhere}th:first-child{text-align:left}tr{page-break-inside:avoid}thead th{background:#243C2F;color:#FFFFFF;font-size:9.5pt}.periods th:first-child{width:32%}.periods td{font-size:10pt}.periods small{font-weight:normal;font-size:8pt}.note{background:#DDE7CE;padding:12px 14px;margin:18px 0}.legend{font-size:10pt;margin:5px 0}.page{page-break-before:always}.rowname{width:55%}svg{display:block;width:100%;height:auto}.break-avoid{page-break-inside:avoid}p{margin:9px 0}</style></head><body>",
+        "<!doctype html><html lang='sl'><head><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:10.5pt;line-height:1.5;color:#243C2F}h1{font-size:24pt;margin:18px 0 10px}h2{font-size:14pt;margin:25px 0 10px}.brand{font-size:18pt;font-weight:bold}.muted,.small,small{color:#5E6B60}.small,small{font-size:9pt}.meta{margin:8px 0 20px}.summary{margin:20px 0;width:100%}.summary th{font-weight:normal}.big{font-size:20pt;font-weight:bold}table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{padding:10px 8px;text-align:right;border-bottom:1px solid #CAD5BF;vertical-align:middle;overflow-wrap:anywhere}th:first-child{text-align:left}tr{page-break-inside:avoid}thead th{background:#243C2F;color:#FFFFFF;font-size:9.5pt}.periods th:first-child{width:32%}.periods td{font-size:10pt}.periods small{font-weight:normal;font-size:8pt}.note{background:#DDE7CE;padding:12px 14px;margin:18px 0}.legend{font-size:10pt;margin:5px 0}.page{page-break-before:always}.rowname{width:55%}svg{display:block;width:100%;height:auto}.break-avoid{page-break-inside:avoid}p{margin:9px 0}</style>",
     );
+    out += COVER_STYLE;
+    out += "</head><body>";
+    out += &cover_html(r);
     out += &format!(
         "<div class='brand'>elektrarna.si</div><h1>Pregled električne energije</h1><p class='meta'><strong>{name}</strong> (merilno mesto {})<br>Izbrano obdobje: {} do {}<br><span class='small'>Pripravljeno (UTC): {} | Koledar Europe/Ljubljana | Testni podatki</span></p><table class='summary'><tbody>{}</tbody></table>",
         r.meter.id,

@@ -1,14 +1,19 @@
 <script lang="ts">
  import {metricLabel} from '#lib/charts/daily.js';
+ import DetailTrigger from '#lib/components/ui/detail-trigger.svelte';
  import {balanceExplanation,energyStatus} from '#lib/charts/overview.js';
  import type {EnergyBalance,SeriesAnalysis} from '#lib/types/energy.js';
- let {imported,exported,balance,scope='day',onQuality}:{imported:SeriesAnalysis|null|undefined;exported:SeriesAnalysis|null|undefined;balance:EnergyBalance|null|undefined;scope?:'day'|'period';onQuality?:()=>void}=$props();
+ let {imported,exported,balance,scope='day',onQuality,qualityDialogId}:{imported:SeriesAnalysis|null|undefined;exported:SeriesAnalysis|null|undefined;balance:EnergyBalance|null|undefined;scope?:'day'|'period';onQuality?:()=>void;qualityDialogId?:string}=$props();
  let status=$derived(energyStatus(imported,exported,scope));
 </script>
 {#snippet dataStatus()}
  <div class="data-status" class:incomplete={!status.complete}>
   <p>{scope === 'day' && status.complete ? 'Vse meritve so na voljo.' : status.headline}</p>
-  {#if onQuality}<button class="quality-link" onclick={onQuality}>Preveri meritve <span aria-hidden="true">↗</span></button>{/if}
+  {#if onQuality}
+   <DetailTrigger priority={status.needsAttention?'attention':'standard'} controlId={qualityDialogId} onclick={onQuality}>
+    {status.hasMissing?'Preveri manjkajoče meritve':'Preveri meritve'}
+   </DetailTrigger>
+  {/if}
  </div>
  {#if status.details.length}<ul class="data-details">{#each status.details as detail}<li>{detail}</li>{/each}</ul>{/if}
 {/snippet}
@@ -24,12 +29,12 @@
  {#if status.annotated}<p class="annotations">Vključene so tudi meritve z oznako kakovosti. Pomen oznak še ni potrjen. Tudi označena meritev je lahko veljavna.</p>{/if}
 </section>
 <style>
- .energy-summary{background:var(--summary-background);padding:28px 32px;margin:28px 0 48px;min-width:0}.data-status{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;font-size:16px;line-height:1.75}.data-status p{max-width:740px}.quality-link{color:var(--text-accent);font-size:15px;min-height:44px;text-decoration:underline;text-underline-offset:4px;cursor:pointer;flex-shrink:0;margin-top:-7px}.quality-link span{margin-left:6px}.data-status.incomplete p{font-weight:550}.data-details{display:grid;gap:8px;margin:12px 0 0;padding-left:20px;font-size:16px;line-height:1.75;color:var(--muted-foreground)}.energy-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 48px;margin:28px 0 24px}.energy-values>div{min-width:0}h2{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:450;line-height:1.6}i{display:inline-block;width:10px;height:10px;background:var(--data-import);flex-shrink:0}.export{background:var(--data-export)}.amount{font-size:clamp(34px,4.2vw,56px);font-weight:550;letter-spacing:-1.6px;line-height:1.2;font-variant-numeric:tabular-nums;margin-top:12px;overflow-wrap:anywhere}.amount span{font-size:18px;font-weight:400;letter-spacing:0;color:var(--muted-foreground);white-space:nowrap}.balance{font-size:18px;line-height:1.7;max-width:850px}.meaning,.annotations,.partial-label{font-size:16px;line-height:1.75;color:var(--muted-foreground);margin-top:12px}.annotations{margin-top:16px}.partial-label{font-size:14px}@media(max-width:600px){.energy-summary{padding:24px 20px;margin-block:24px 36px}.energy-values{gap:28px;grid-template-columns:minmax(0,1fr)}.amount{font-size:44px}.balance{font-size:17px}.quality-link{margin:0}.data-status{gap:8px}}
+ .energy-summary{background:var(--summary-background);padding:28px 32px;margin:28px 0 48px;min-width:0}.data-status{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;font-size:16px;line-height:1.75}.data-status p{max-width:740px}.data-status.incomplete p{font-weight:550}.data-details{display:grid;gap:8px;margin:12px 0 0;padding-left:20px;font-size:16px;line-height:1.75;color:var(--muted-foreground)}.energy-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 48px;margin:28px 0 24px}.energy-values>div{min-width:0}h2{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:450;line-height:1.6}i{display:inline-block;width:10px;height:10px;background:var(--data-import);flex-shrink:0}.export{background:var(--data-export)}.amount{font-size:clamp(34px,4.2vw,56px);font-weight:550;letter-spacing:-1.6px;line-height:1.2;font-variant-numeric:tabular-nums;margin-top:12px;overflow-wrap:anywhere}.amount span{font-size:18px;font-weight:400;letter-spacing:0;color:var(--muted-foreground);white-space:nowrap}.balance{font-size:18px;line-height:1.7;max-width:850px}.meaning,.annotations,.partial-label{font-size:16px;line-height:1.75;color:var(--muted-foreground);margin-top:12px}.annotations{margin-top:16px}.partial-label{font-size:14px}@media(max-width:600px){.energy-summary{padding:24px 20px;margin-block:24px 36px}.energy-values{gap:28px;grid-template-columns:minmax(0,1fr)}.amount{font-size:44px}.balance{font-size:17px}.data-status{gap:8px}}
 
  .day-summary { margin: 0; padding: 22px 26px; border-radius: 6px; }
  .day-summary .energy-values { margin: 0 0 16px; }
  .day-summary .data-status { align-items: center; gap: 4px 20px; margin-top: 6px; }
- .day-summary .quality-link { margin: 0; }
+
  .day-summary .meaning { margin-top: 4px; max-width: 760px; }
  @media (max-width: 600px) {
   .day-summary { padding: 16px; }

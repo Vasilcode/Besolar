@@ -1,19 +1,24 @@
 <script lang="ts">
  import DetailDialog from '#lib/components/ui/detail-dialog.svelte';
+ import DetailTrigger from '#lib/components/ui/detail-trigger.svelte';
+ import ReportDialog from './report-dialog.svelte';
  import { untrack } from 'svelte';
+ import { ChartNoAxesCombined } from '@lucide/svelte';
  import { Button } from '#lib/components/ui/button/index.js';
  import { getPeriodAnalytics, getPeriodComparison } from '#lib/api/client.js';
  import { metricLabel } from '#lib/charts/daily.js';
+ import { energyStatus } from '#lib/charts/overview.js';
+ import { heatmapWindow } from '#lib/charts/heatmap.js';
  import EnergySummary from './energy-summary.svelte';
- import type { MeterAvailability, PeriodAnalytics, AnalyticsResolution, PeriodComparison, FinanceReportInput } from '#lib/types/energy.js';
+ import type { MeterAvailability, PeriodAnalytics, AnalyticsResolution, PeriodComparison, FinanceReportInput, InsightsReport } from '#lib/types/energy.js';
  let { availability, pro=false, requestedSection='overview', onSectionChange, externalNavigation=false }: {availability:MeterAvailability;pro?:boolean;requestedSection?:string;onSectionChange?:(key:string)=>void;externalNavigation?:boolean}=$props();
  const financeModule=()=>import('./finance-workspace.svelte');
  const seasonsModule=()=>import('./seasonal-overview.svelte');
  const durationModule=()=>import('./duration-curve.svelte');
  const insightsModule=()=>import('./energy-insights.svelte');
- const reportsModule=()=>import('./energy-reports.svelte');
- let reportsOpen=$state(false),confirmedFinance=$state.raw<FinanceReportInput|null>(null);
+ let confirmedFinance=$state.raw<FinanceReportInput|null>(null);
  let insightsOpen=$state(false);
+ let hasReviewFinding=$state(false);
  let durationOpen=$state(false);
  const profileModule=()=>import('./day-profile.svelte');
  const patternsModule=()=>import('./historical-patterns.svelte');
@@ -39,6 +44,15 @@
  let controller:AbortController|undefined,comparisonController:AbortController|undefined;
  let imported=$derived(result?.summary.series.find(s=>s.quantity==='energy'&&s.direction==='import')?.analysis);
  let exported=$derived(result?.summary.series.find(s=>s.quantity==='energy'&&s.direction==='export')?.analysis);
+ let periodCoverage=$derived(energyStatus(imported,exported,'period'));
+ let highlightInsights=$derived(workspace==='overview' && !periodCoverage.needsAttention && hasReviewFinding);
+ function rememberFindings(report:InsightsReport) {
+  if (!result || report.meter.id !== result.meter.id) return;
+  const window = heatmapWindow(result.from,result.to);
+  if (report.from === window.from && report.to === window.to) {
+   hasReviewFinding = report.findings.some(f=>f.priority==='review');
+  }
+ }
  let dirty=$derived(result && (from!==result.from||to!==result.to||resolution!==result.resolution));
  let allRows=$state(false);
  let rows=$derived(allRows?result?.buckets:result?.buckets.slice(0,12));
@@ -50,7 +64,7 @@
   resolution=kind==='year'?'month':'day';void load();
  }
  async function load(){
-  controller?.abort();comparisonController?.abort();confirmedFinance=null;comparison=null;comparisonError='';comparing=false;
+  controller?.abort();comparisonController?.abort();confirmedFinance=null;comparison=null;comparisonError='';comparing=false;hasReviewFinding=false;
   const abort=new AbortController();controller=abort;loading=true;error='';result=null;allRows=false;
   try{
    const next=await getPeriodAnalytics(availability.meter.id,from,to,resolution,fetch,abort.signal);
@@ -74,6 +88,17 @@
   return ()=>{controller?.abort();comparisonController?.abort();};
  });
 </script>
+{#snippet periodInsights(data:PeriodAnalytics)}
+ <DetailDialog class="quality-panel" id="period-insights" bind:open={insightsOpen} title="Ugotovitve in naslednji koraki" priority={highlightInsights?'important':'standard'} icon={highlightInsights?ChartNoAxesCombined:undefined} wide>
+  {#if insightsOpen}
+   <div class="quality-content">
+    {#await insightsModule()}<p>Pripravljam ugotovitve …</p>
+    {:then {default:Insights}}<Insights {availability} from={data.from} to={data.to} {pro} onReport={rememberFindings}/>
+    {:catch}<p role="alert">Ugotovitev ni mogoče odpreti. Osvežite stran.</p>{/await}
+   </div>
+  {/if}
+ </DetailDialog>
+{/snippet}
 <section aria-label="Pregled obdobja" class="overview">
  <div class="period-context"><div><span class="context-label">Izbrano obdobje</span><h2 class="period-title">{result?`${result.from} – ${result.to}`:'Pripravljam pregled …'}</h2></div><Button variant="outline" disabled={loading} aria-expanded={filtersOpen} aria-controls="period-filters" onclick={()=>filtersOpen=!filtersOpen}>{filtersOpen?'Zapri nastavitve':'Spremeni obdobje'}</Button></div>
  <div id="period-filters" class="filter-panel" hidden={!filtersOpen}>
@@ -91,7 +116,11 @@
  {#if result}
   <nav class="workspace-nav" class:external-navigation={externalNavigation} aria-label="Vsebina obdobja">{#each [{key:'overview',label:'Pregled'},{key:'analyses',label:'Analize'},{key:'finance',label:'Finance'},{key:'data',label:'Podatki'},{key:'comparison',label:'Primerjava'}].filter(t=>pro||['overview','data'].includes(t.key)) as tab}<button class:chosen={workspace===tab.key} aria-pressed={workspace===tab.key} onclick={()=>selectWorkspace(tab.key)}>{tab.label}</button>{/each}</nav>
   {#if workspace==='overview'}
-  <EnergySummary {imported} {exported} balance={result.summary.energyBalance} scope="period" onQuality={() => qualityOpen = true}/>
+  <EnergySummary {imported} {exported} balance={result.summary.energyBalance} scope="period" onQuality={() => qualityOpen = true} qualityDialogId="period-quality-dialog" />
+  <div class="period-actions">
+   <ReportDialog id="period-reports" {availability} from={result.from} to={result.to} {pro} financeInput={confirmedFinance} featured={!periodCoverage.needsAttention && !highlightInsights} />
+   {@render periodInsights(result)}
+  </div>
   {#if pro}<dl class="secondary-summary"><div><dt>Povprečna moč odjema</dt><dd>{metricLabel(imported?.available.averagePowerKw)} kW</dd></div><div><dt>Najvišja 15-minutna moč</dt><dd>{metricLabel(imported?.available.maximumPowerKw)} kW</dd></div></dl>{/if}
   <section class="panel" aria-labelledby="period-chart-title">
    <h2 id="period-chart-title">{mode==='energy'?'Odjem in oddaja':mode==='power'?'Moč odjema':'Razlika prevzem–oddaja'} skozi obdobje</h2>
@@ -104,7 +133,7 @@
   {#if pro&&workspace==='analyses'}
    <section class="panel"><h2>Podrobne analize</h2><p class="hint">Izberite analizo, ki vas zanima. Podatki se naložijo, ko jo odprete.</p>
    <div class="tabs" role="group" aria-label="Vrsta analize">{#each [{key:'insights',label:'Ugotovitve'},{key:'heatmap',label:'Toplotni zemljevid'},{key:'patterns',label:'Primerjava s preteklostjo'},{key:'profile',label:'Dnevni profil'},{key:'duration',label:'Trajanje moči'},{key:'seasons',label:'Letni časi'}] as tab}<button class:chosen={analysis===tab.key} aria-pressed={analysis===tab.key} onclick={()=>analysis=tab.key}>{tab.label}</button>{/each}</div>
-   <div class="analysis-content">{#if analysis==='insights'}{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti.</p>{/await}{:else if analysis==='patterns'}{#await patternsModule()}<p>Nalagam primerjavo …</p>{:then {default:HistoricalPatterns}}<HistoricalPatterns meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti.</p>{/await}{:else if analysis==='heatmap'}{#await heatmapModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
+   <div class="analysis-content">{#if analysis==='insights'}{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={result.from} to={result.to} {pro} onReport={rememberFindings}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti.</p>{/await}{:else if analysis==='patterns'}{#await patternsModule()}<p>Nalagam primerjavo …</p>{:then {default:HistoricalPatterns}}<HistoricalPatterns meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti.</p>{/await}{:else if analysis==='heatmap'}{#await heatmapModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
    {:else if analysis==='profile'}{#await profileModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
    {:else if analysis==='duration'}{#await durationModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}
    {:else}{#await seasonsModule()}<p>Nalagam …</p>{:then {default:Component}}<Component meterId={result.meter.id} from={result.from} to={result.to} />{:catch}<p role="alert">Prikaza ni mogoče naložiti.</p>{/await}{/if}</div></section>
@@ -112,7 +141,10 @@
   {#if pro&&financeVisited}<section class="panel" hidden={workspace!=='finance'} aria-label="Finančni pregled">{#await financeModule()}<p>Pripravljam finančni pregled …</p>{:then {default:FinanceWorkspace}}<FinanceWorkspace meterId={result.meter.id} from={result.from} to={result.to} active={workspace==='finance'} onConfirmed={input=>confirmedFinance=input} />{:catch}<p role="alert">Finančnega pregleda ni mogoče naložiti.</p>{/await}</section>{/if}
   {#if workspace==='data'}
   <section class="panel" id="readings" aria-labelledby="period-table-title">
-   <h2 id="period-table-title">Podatki po časovnih skupinah</h2><Button variant="outline" onclick={() => qualityOpen = true}>Pregled kakovosti</Button>
+   <h2 id="period-table-title">Podatki po časovnih skupinah</h2>
+   <DetailTrigger priority={periodCoverage.needsAttention?'attention':'standard'} controlId="period-quality-dialog" onclick={() => qualityOpen = true}>
+    {periodCoverage.hasMissing?'Preveri manjkajoče meritve':'Pregled kakovosti'}
+   </DetailTrigger>
    <p class="hint">Na manjšem zaslonu lahko tabelo pomaknete levo ali desno.</p><div class="scroll" role="region" aria-label="Tabela povzetkov po skupinah"><table><thead><tr><th>Obdobje</th><th>Odjem (kWh)</th><th>Oddaja (kWh)</th><th>Razlika (kWh)</th>{#if pro}<th>Povprečna moč (kW)</th><th>Najvišja moč (kW)</th>{/if}<th>Pokritost odjema / oddaje</th></tr></thead><tbody>
     {#each rows??[] as bucket (bucket.startUtc)}
      {@const i=bucket.series.find(s=>s.quantity==='energy'&&s.direction==='import')!.analysis}
@@ -137,8 +169,10 @@
     <p class="hint">Od vrednosti v izbranem obdobju odštejemo vrednost v primerjalnem obdobju. Odstotno spremembo prikažemo le, če je primerjalna vrednost večja od nič. Razlike izračuna strežnik v Rustu z decimalno natančnostjo. Za oceno finančnega prihranka bi poleg spremembe odjema potrebovali tudi cene.</p>
    {/if}
   </section>{/if}
-  {#if workspace!=='analyses'}<DetailDialog class="quality-panel" id="period-insights" bind:open={insightsOpen} title="Ugotovitve in naslednji koraki" wide>{#if insightsOpen}<div class="quality-content">{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={result.from} to={result.to} {pro}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
-  <DetailDialog class="quality-panel" id="period-reports" bind:open={reportsOpen} title="Poročila in izvoz" wide>{#if reportsOpen}<div class="quality-content">{#await reportsModule()}<p>Pripravljam poročila …</p>{:then {default:Reports}}<Reports {availability} from={result.from} to={result.to} {pro} financeInput={confirmedFinance}/>{:catch}<p role="alert">Poročil ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>
+  {#if workspace!=='analyses' && workspace!=='overview'}{@render periodInsights(result)}{/if}
+  {#if workspace!=='overview'}
+   <ReportDialog id="period-reports" {availability} from={result.from} to={result.to} {pro} financeInput={confirmedFinance} featured={workspace==='data' && !periodCoverage.needsAttention} />
+  {/if}
   <DetailDialog class="quality-panel" id="period-quality" bind:open={qualityOpen} title="Pokritost in kakovost podatkov" wide>{#if qualityOpen}<div class="quality-content">{#await qualityModule()}<p>Pripravljam pregled kakovosti …</p>{:then {default:MeasurementQuality}}<MeasurementQuality meterId={result.meter.id} from={result.from} to={result.to} {availability} {pro}/>{:catch}<p role="alert">Pregleda kakovosti ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>
   <DetailDialog class="quality-panel" id="period-night" bind:open={nightOpen} title="Nočni odjem in osnovna obremenitev" wide>{#if nightOpen}<div class="quality-content">{#await nightModule()}<p>Pripravljam nočni pregled …</p>{:then {default:NightOverview}}<NightOverview meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Nočnega pregleda ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>
   {#if workspace!=='analyses'}<DetailDialog class="quality-panel" id="period-patterns" bind:open={patternsOpen} title="Primerjava s preteklimi meritvami" wide>{#if patternsOpen}<div class="quality-content">{#await patternsModule()}<p>Pripravljam primerjavo …</p>{:then {default:HistoricalPatterns}}<HistoricalPatterns meterId={result.meter.id} from={result.from} to={result.to}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
@@ -147,6 +181,8 @@
  {/if}
 </section>
 <style>
+ .period-actions :global(.report-entry) { margin-bottom: 12px; }
+ .period-actions :global(.quality-panel) { margin-top: 12px; }
  .overview{min-width:0}.period-context{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:28px}.context-label{font-size:15px;color:var(--muted-foreground)}.period-title{font-size:20px;font-weight:550;line-height:1.6;margin-top:8px;font-variant-numeric:tabular-nums}.period-context :global(button){min-height:48px;white-space:normal;height:auto}
  .filter-panel{padding:24px 0;margin-top:16px}.filter-panel[hidden]{display:none}.presets,.filters,.tabs{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.presets{margin-bottom:20px}.presets :global(button){min-height:44px;white-space:normal;height:auto;text-align:left}.filters :global(button){min-height:48px}.filters label{display:grid;gap:8px;font-size:16px;color:var(--muted-foreground);min-width:0}input,select{min-height:48px;background:var(--background);color:var(--foreground);border:1px solid var(--field-border);border-radius:3px;padding:10px 12px;max-width:100%;min-width:0}.hint{font-size:16px;line-height:1.8;color:var(--muted-foreground);margin:16px 0}.note{border-left:3px solid var(--text-accent);background:var(--secondary);padding:16px 20px;font-size:16px;line-height:1.8;margin:24px 0}
  .workspace-nav{display:flex;gap:16px;flex-wrap:wrap;margin:28px 0}.workspace-nav button{padding:12px 0;min-height:48px;color:var(--muted-foreground);border-bottom:2px solid transparent;cursor:pointer;font-size:16px}.workspace-nav button.chosen{color:var(--foreground);border-color:var(--text-accent);font-weight:550}.secondary-summary{display:grid;gap:16px;max-width:850px;margin-bottom:40px}.secondary-summary>div{display:flex;justify-content:space-between;gap:20px;font-size:16px;line-height:1.7}.secondary-summary dt{color:var(--muted-foreground)}.secondary-summary dd{font-variant-numeric:tabular-nums}

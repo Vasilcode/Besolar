@@ -245,7 +245,6 @@ pub async fn export_report(
             )
         })?,
         ExportFormat::Pdf => {
-            let _permit = permit;
             let dir = tempfile::tempdir().map_err(|_| {
                 error(
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -266,12 +265,7 @@ pub async fn export_report(
             })?;
             let binary = std::env::var_os("IRONPRESS_BIN").unwrap_or_else(|| "ironpress".into());
             let mut child = tokio::process::Command::new(binary)
-                .args([
-                    "--margin",
-                    "40",
-                    "--footer",
-                    "elektrarna.si | {page}/{pages}",
-                ])
+                .args(["--page-size", "a4", "--margin", "40"])
                 .arg(&html)
                 .arg(&output)
                 .stdin(Stdio::null())
@@ -317,10 +311,18 @@ pub async fn export_report(
                     "PDF-ja ni mogoče prebrati.",
                 )
             })?;
-            if !data.starts_with(b"%PDF-") {
-                return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "PDF ni veljaven."));
-            }
-            data
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                backend::reporting::report_pdf::number_content_pages(&data)
+            })
+            .await
+            .map_err(|_| {
+                error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "PDF-ja ni mogoče pripraviti.",
+                )
+            })?
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "PDF ni veljaven."))?
         }
     };
     let mime = match format {
@@ -357,11 +359,13 @@ pub async fn intervals(
             "Navedite datuma from in to ter za series izberite energy, import, export, power ali all.",
         )
     })?;
-    let p = periods::date_range(&q.from, &q.to)
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "Izberite veljavno obdobje meritev."))?;
-    if (periods::parse_date(&q.to).unwrap()
-        - periods::parse_date(&q.from).unwrap())
-    .num_days()
+    let p = periods::date_range(&q.from, &q.to).map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "Izberite veljavno obdobje meritev.",
+        )
+    })?;
+    if (periods::parse_date(&q.to).unwrap() - periods::parse_date(&q.from).unwrap()).num_days()
         >= 31
     {
         return Err(error(

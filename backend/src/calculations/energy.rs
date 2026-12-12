@@ -170,6 +170,14 @@ pub struct CalculatedValues {
     pub average_power_kw: Option<String>,
     pub maximum_power_kw: Option<String>,
     pub peak_interval_end_utc: Option<String>,
+    #[serde(skip)]
+    exact_energy_kwh: Option<BigDecimal>,
+}
+
+impl CalculatedValues {
+    pub fn exact_energy_kwh(&self) -> Option<&BigDecimal> {
+        self.exact_energy_kwh.as_ref()
+    }
 }
 
 #[derive(Serialize)]
@@ -228,6 +236,7 @@ impl Accumulator {
                 average_power_kw: None,
                 maximum_power_kw: None,
                 peak_interval_end_utc: None,
+                exact_energy_kwh: None,
             };
         }
         let power = |value: BigDecimal| match kind {
@@ -250,12 +259,14 @@ impl Accumulator {
             }
         };
         let (end, maximum) = self.peak.unwrap();
+        let exact_energy_kwh = (kind == SeriesKind::Energy).then(|| self.sum.clone());
         CalculatedValues {
             interval_count: self.count,
             energy_kwh: (kind == SeriesKind::Energy).then(|| decimal(self.sum)),
             average_power_kw: Some(average),
             maximum_power_kw: Some(power(maximum)),
             peak_interval_end_utc: Some(timestamp(end)),
+            exact_energy_kwh,
         }
     }
 }
@@ -364,6 +375,14 @@ pub struct BalanceValues {
     pub export_energy_kwh: Option<String>,
     pub net_import_kwh: Option<String>,
     pub direction: &'static str,
+    #[serde(skip)]
+    exact_net_import_kwh: Option<BigDecimal>,
+}
+
+impl BalanceValues {
+    pub fn exact_net_import_kwh(&self) -> Option<&BigDecimal> {
+        self.exact_net_import_kwh.as_ref()
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -385,6 +404,7 @@ fn balance_values(import: BigDecimal, export: BigDecimal, count: usize) -> Balan
             export_energy_kwh: None,
             net_import_kwh: None,
             direction: "unavailable",
+            exact_net_import_kwh: None,
         };
     }
     let net = &import - &export;
@@ -399,8 +419,9 @@ fn balance_values(import: BigDecimal, export: BigDecimal, count: usize) -> Balan
         interval_count: count,
         import_energy_kwh: Some(decimal(import)),
         export_energy_kwh: Some(decimal(export)),
-        net_import_kwh: Some(decimal(net)),
+        net_import_kwh: Some(decimal(net.clone())),
         direction,
+        exact_net_import_kwh: Some(net),
     }
 }
 
@@ -437,8 +458,8 @@ pub fn compare_average_power(
     previous: &SeriesAnalysis,
 ) -> Result<Option<ValueComparison>, CalculationError> {
     let (Some(current_energy), Some(previous_energy)) = (
-        &current.available.energy_kwh,
-        &previous.available.energy_kwh,
+        current.available.exact_energy_kwh(),
+        previous.available.exact_energy_kwh(),
     ) else {
         return Ok(None);
     };
@@ -447,13 +468,8 @@ pub fn compare_average_power(
     if current_seconds == 0 || previous_seconds == 0 {
         return Err(CalculationError::IncompatibleSeries);
     }
-    let parse = |value: &str| {
-        value
-            .parse::<BigDecimal>()
-            .map_err(|_| CalculationError::IncompatibleSeries)
-    };
-    let previous_scaled = parse(previous_energy)? * &current_seconds;
-    let delta = parse(current_energy)? * &previous_seconds - &previous_scaled;
+    let previous_scaled = previous_energy * &current_seconds;
+    let delta = current_energy * &previous_seconds - &previous_scaled;
     let difference = divided(&delta * 3600, current_seconds * previous_seconds);
     Ok(Some(value_comparison(difference, delta, &previous_scaled)))
 }

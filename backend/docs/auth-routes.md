@@ -12,10 +12,13 @@ Zahteve pošljemo na naslov spletne strani, v Docker razvoju praviloma `http://l
 | POST | `/api/auth/sign-in/email` | `email`, `password` |
 | GET | `/api/auth/get-session` | brez telesa |
 | POST | `/api/auth/sign-out` | `{}` |
+| GET | `/api/auth/providers` | brez telesa |
+| POST | `/api/auth/sign-in/social` | SvelteKit pošlje zahtevo, Rust določi ponudnika in cilja |
+| GET | `/api/auth/callback/google` | Google vrne stanje in kodo v poizvedbi |
 
 SvelteKit posreduje samo te prijavne poti. Rust prav tako omeji izpostavljene poti Better Auth na ta seznam. Prijava po e-pošti trenutno zahteva geslo dolžine od 12 do 128 znakov. Ob uspešni prijavi Better Auth nastavi podpisane piškotke; SvelteKit ohrani vsako glavo `Set-Cookie` posebej in je ne sestavi z vejicami. JavaScript piškotka `HttpOnly` ne bere; brskalnik ga samodejno pošilja pri zahtevah na isti izvor. Obnovitev strani zato ohrani sejo.
 
-Odjava in potek seje se preverjata v bazi. Predpomnjenja seje v piškotku ne vključujemo. Registracija je v tej razvojni fazi omogočena; pošiljanje potrditvenih e-poštnih sporočil še ni priključeno. Dovoljenja in povezave do merilnih mest sledijo ločeno. Energetski API s tem korakom še ne omejuje podatkov na posameznega uporabnika.
+Odjava in potek seje se preverjata v bazi. Predpomnjenja seje v piškotku ne vključujemo. Registracija je v tej razvojni fazi omogočena; pošiljanje potrditvenih e-poštnih sporočil še ni priključeno. Za energetski API Rust preveri veljavno sejo in lastništvo merilnega mesta. Merilna mesta brez lastnika so na voljo samo, kadar ima backend omogočen predogled testnih podatkov.
 
 ## Obrazci
 
@@ -27,7 +30,7 @@ Prijavna stran ne nalaga grafa ali meritev. Interaktivni graf na pregledu potreb
 
 Obrazca uporabljata svetlo podlago in barve projekta. Ob strani je SVG prikaz poti podatkov od števca prek podatkov o odjemu in oddaji do pregleda v aplikaciji v `energy-scene.svelte`, izključena iz drevesa dostopnosti. S CSS je animiran samo prenos podatkov med spodnjimi elementi; paneli ostajajo ločena okoliščina ilustracije. Animacija nima uporabniškega gumba za ustavitev; sistemska nastavitev `prefers-reduced-motion` jo izključi. Števec, podatki in aplikacija so razmaknjeni z ločenimi napisi. Opis namena aplikacije je ob naslovu obrazca in ostane viden tudi na telefonu. Na manjšem prikazu je ilustracija skrita. Polja in glavna gumba so visoki 50 px, prikaz gesla ima besedilno oznako, opisi in povezave so povečani.
 
-Google je edini prikazani zunanji ponudnik. Gumb je izrecno onemogočen in opremljen z obvestilom, ker Google OAuth še ni konfiguriran ali povezan z API-jem. Ne sproži navidezne prijave. Za dejansko povezavo bo treba nastaviti OAuth odjemalca, povratni naslov in varno strežniško obdelavo ponudnika; skrivnost odjemalca ne sodi v frontend.
+Prijava in registracija uporabljata isti obrazec **Nadaljuj z Googlom**. Rust določi dovoljenega ponudnika in cilj brskalnika. Better Auth preveri stanje povratnega klica, piškotek, PKCE in Googlovo identiteto. Po uspehu uporabi isto sejo kot pri prijavi z e-poštnim naslovom. Če račun s tem e-poštnim naslovom že obstaja, uporabnika usmerimo na prijavo z geslom. Obstoječih računov samodejno ne povezujemo.
 
 ## Nastavitve
 
@@ -37,6 +40,9 @@ Google je edini prikazani zunanji ponudnik. Gumb je izrecno onemogočen in oprem
 - `AUTH_SESSION_TTL_SECS`: veljavnost seje med eno uro in 30 dnevi; privzeto sedem dni. Better Auth lahko aktivno sejo osveži po enem dnevu.
 - `AUTH_MAX_CONCURRENT`: največ sočasnih operacij prijave in registracije z geslom na Rust proces; privzeto 2, dovoljeno 1–16. Zasedena zmogljivost vrne 503 in `Retry-After: 1`, brez čakalne vrste. Preverjanje sej in odjava ne porabljata teh mest.
 - `ORIGIN`: javni izvor za produkcijski SvelteKit Node adapter. Nastavimo ga na dejanski javni naslov; za lokalni produkcijski preizkus navedemo tudi vrata. Docker Compose ga nastavi iz `AUTH_BASE_URL`. Razvojni Vite uporablja naslov zahteve.
+- `GOOGLE_CLIENT_ID` in `GOOGLE_CLIENT_SECRET`: podatka OAuth odjemalca vrste **Web application**, nastavljena samo v okolju Rust backenda. Gumb je dejaven, kadar sta oba podatka nastavljena in je stran odprta na naslovu `AUTH_BASE_URL`.
+
+V Google Auth Platform dodajte odjemalca vrste **Web application**. Med **Authorized redirect URIs** vpišite točen naslov `<AUTH_BASE_URL>/api/auth/callback/google`. Za razvoj je to `http://localhost:5180/api/auth/callback/google`, za javno objavo pa isti naslov z dejansko domeno HTTPS. V načinu **Testing** dodajte Google račune, s katerimi želite preizkusiti prijavo. Po vnosu obeh spremenljivk v lokalni `backend/.env` znova zaženite backend z `./dev be`. [Navodila za Google OAuth](https://developers.google.com/identity/protocols/oauth2/web-server)
 
 Pri javnem HTTPS naslovu Better Auth uporablja varne piškotke skladno s svojim načinom HTTPS. Posrednik zastavic `HttpOnly`, `SameSite`, `Secure`, poti ali časa veljavnosti ne odstranjuje in ne prepisuje. Za produkcijsko postavitev za reverse proxyjem posebej konfiguriramo zaupanja vredno pridobivanje IP-ja v Node adapterju. Uporabniške glave `X-Forwarded-For` ne posredujemo neposredno; SvelteKit jo nastavi iz `getClientAddress()`.
 
@@ -44,7 +50,9 @@ Pri javnem HTTPS naslovu Better Auth uporablja varne piškotke skladno s svojim 
 
 Protokol HMAC uporablja različico `v2`. Podpis odgovora vključuje metodo, pot s poizvedbo, status, enkratno oznako, čas, vezavo na zahtevo, vse glave `Set-Cookie` v izvirnem vrstnem redu in nespremenjene bajte telesa. Vezava na zahtevo vključuje telo, piškotek, izvor, uporabniški agent in preverjeni naslov odjemalca. Polja so dolžinsko kodirana, da sestavljanje ne ustvari dvoumnosti.
 
-Prijavne zahteve imajo dodatni podpis in čas, preverjen pred izvajanjem prijavne operacije. Nepodpisane neposredne zahteve na Rust prijavne poti so zavrnjene. Časovno okno za preverjanje podpisa je 30 sekund. SvelteKit ne posreduje telesa ali piškotkov odgovora ob neuspešnem preverjanju. HMAC ni šifriranje in ne nadomesti HTTPS pri javnem dostopu.
+Prijavne poti, energetski API in povezava Moj Elektro zahtevajo podpis strežniškega posrednika SvelteKit. Rust preveri podpis in čas pred obdelavo zahteve. Časovno okno za preverjanje podpisa je 30 sekund. Enkratna oznaka se po uspešno preverjenem podpisu zabeleži za 60 sekund; ponovljena zahteva z isto oznako se zavrne z 401, tudi če je podpis še veljaven. Evidenca je v pomnilniku posameznega procesa, zato pri več instancah zaščita pred ponovitvijo ni skupna. SvelteKit ne posreduje telesa ali piškotkov odgovora ob neuspešnem preverjanju. HMAC ni šifriranje in ne nadomesti HTTPS pri javnem dostopu.
+
+Rust povratni rezultat Google prijave pretvori v podpisan izid in ohrani potrjene piškotke. SvelteKit po povratnem klicu preusmeri brskalnik na pregled ali prijavo z lokalnim obvestilom.
 
 POST zahteva na API mora imeti JSON, izvor pa se mora ujemati z izvorom spletne strani. Better Auth dodatno preveri dovoljen izvor. Telo zahteve je omejeno na 64 KiB. Omejevanje zahtev je trenutno v pomnilniku posameznega Rust procesa: splošno 100 zahtev/minuto, prijava 10/minuto in registracija 5/minuto, z dodatnimi morebitnimi omejitvami knjižnice. Pri več instancah bo treba omejitve uskladiti v skupnem sistemu. Omejitev v pomnilniku se ob ponovnem zagonu ponastavi.
 

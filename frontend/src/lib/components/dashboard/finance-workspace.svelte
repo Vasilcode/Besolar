@@ -1,5 +1,6 @@
 <script lang="ts">
  import DetailDialog from '#lib/components/ui/detail-dialog.svelte';
+ import { SlidersHorizontal } from '@lucide/svelte';
  import {untrack,onDestroy} from 'svelte';
  import {getFinanceReport} from '#lib/api/client.js';
  import {decimalLabel,metricLabel} from '#lib/charts/daily.js';
@@ -30,7 +31,7 @@
  onDestroy(()=>controller?.abort());
 </script>
 <div class="finance-workspace">
- <div class="local-nav" role="group" aria-label="Finančni prikaz">{#each [{key:'settings',label:'Cene in model'},{key:'summary',label:'Rezultat'},{key:'months',label:'Po mesecih'},{key:'seasons',label:'Po letnih časih'}] as item}<button class:chosen={pane===item.key} aria-pressed={pane===item.key} disabled={item.key!=='settings'&&!result} onclick={()=>pane=item.key as typeof pane}>{item.label}</button>{/each}</div>
+ <div class="local-nav" role="group" aria-label="Finančni prikaz">{#each [{key:'settings',label:'Cene in model'},{key:'summary',label:'Rezultat'},{key:'months',label:'Po mesecih'},{key:'seasons',label:'Po letnih časih'}] as item}<button class:chosen={pane===item.key} class:detail-trigger={item.key==='settings'} data-detail-priority={item.key==='settings' && (!result || dirty)?'important':undefined} aria-pressed={pane===item.key} disabled={item.key!=='settings'&&!result} onclick={()=>pane=item.key as typeof pane}>{#if item.key==='settings' && (!result || dirty)}<SlidersHorizontal size={17} class="inline-block mr-1 detail-icon" aria-hidden="true" />{/if}{item.label}</button>{/each}</div>
  <p class="scope">{from}–{to} · Samo energija, brez DDV in drugih postavk računa.</p>
  {#if dirty}<p class="note">Nastavitve so se spremenile. Dokler jih znova ne potrdite, je prikazan zadnji potrjeni izračun.</p>{/if}
  {#if pane==='settings'}
@@ -64,11 +65,11 @@
    <h3>{pane==='months'?'Mesečni pregled':'Pregled po letnih časih'}</h3>
    {#if result.report.model==='periodNetting'}<p class="note">Pri netiranju izračunamo denarni rezultat za celotno potrjeno obdobje. Za posamezne mesece in letne čase zato prikazujemo količine energije v kWh.</p>{:else}<FinancialBalanceChart rows={rows??[]} />{/if}
    <p class="hint">Svetlejši stolpci prikazujejo izbran del meseca ali sezone. Natančni datumi in pokritost so v tabeli.</p>
-   <DetailDialog class="report-table" title={result.report.model==='periodNetting'?'Tabela energijskih količin':'Tabela z natančnimi zneski in pokritostjo'} wide>
+   <DetailDialog class="report-table" priority={dirty?'standard':'important'} title={result.report.model==='periodNetting'?'Tabela energijskih količin':'Tabela z natančnimi zneski in pokritostjo'} wide>
    <div class="scroll"><table><thead><tr><th>Obdobje</th><th>Odjem (kWh)</th><th>Oddaja (kWh)</th>{#if result.report.model==='separateEnergy'}<th>Strošek (€)</th><th>Vrednost oddaje (€)</th><th>Saldo (€)</th>{/if}<th>Pokritost</th></tr></thead><tbody>{#each rows??[] as r}<tr><th scope="row">{r.label}<small>{r.from}–{r.to}</small>{#if r.calendarPartial}<small>Izbran del</small>{/if}</th><td>{metricLabel(r.energy.importKwh)}</td><td>{metricLabel(r.energy.exportKwh)}</td>{#if result.report.model==='separateEnergy'}<td>{euro(r.valuation?.importCostEur)}</td><td>{euro(r.valuation?.exportValueEur)}</td><td>{euro(r.valuation?.balanceEur)}</td>{/if}<td>{r.coverage.importIntervals}/{r.coverage.expectedIntervals} · odjem<br />{r.coverage.exportIntervals}/{r.coverage.expectedIntervals} · oddaja{#if r.coverage.matchedIntervals!==r.coverage.expectedIntervals||r.coverage.invalidReadings>0}<small>Nepopolne ali neuporabne meritve</small>{/if}</td></tr>{/each}</tbody></table></div>
    </DetailDialog>
   {/if}
-  <DetailDialog title="Uporabljene cene in zaokroževanje" wide><div class="scroll"><table><thead><tr><th>Od</th><th>Do vključno</th><th>Cena prevzema / primanjkljaja</th><th>Cena oddaje / presežka</th></tr></thead><tbody>{#each result.report.pricePeriods as p}<tr><td>{p.from}</td><td>{p.to}</td><td>{decimalLabel(p.importPriceEurKwh)} €/kWh</td><td>{decimalLabel(p.exportPriceEurKwh)} €/kWh</td></tr>{/each}</tbody></table></div>
+  <DetailDialog title="Uporabljene cene in zaokroževanje" priority={pane==='summary' && !dirty?'important':'standard'} wide><div class="scroll"><table><thead><tr><th>Od</th><th>Do vključno</th><th>Cena prevzema / primanjkljaja</th><th>Cena oddaje / presežka</th></tr></thead><tbody>{#each result.report.pricePeriods as p}<tr><td>{p.from}</td><td>{p.to}</td><td>{decimalLabel(p.importPriceEurKwh)} €/kWh</td><td>{decimalLabel(p.exportPriceEurKwh)} €/kWh</td></tr>{/each}</tbody></table></div>
    {#if result.report.model==='separateEnergy'}<p class="hint">Za vsak mesec posebej zaokrožimo strošek prevzema in vrednost oddaje. Iz teh mesečnih zneskov nato izračunamo zneske za letne čase in za celotno obdobje. Pri polovici centa izberemo najbližji sodi cent. Razlika salda glede na enkratno zaokrožitev celotnega obdobja: {euro(result.report.roundingDifferenceEur)}. Dobavitelj lahko pri obračunu uporabi drugačno pravilo zaokroževanja.</p>{:else}<p class="hint">Postavki neto primanjkljaja in presežka zaokrožimo enkrat za celotno potrjeno obračunsko obdobje, nato odštejemo prikazana zneska. Pri polovici centa izberemo najbližji sodi cent.</p>{/if}
   </DetailDialog>
  {/if}

@@ -11,62 +11,108 @@ use better_auth::{
     AuthConfig, BetterAuth,
     integrations::axum::AxumIntegration,
     middleware::{CsrfConfig, RateLimitConfig},
-    plugins::{EmailPasswordPlugin, SessionManagementPlugin},
+    plugins::{EmailPasswordPlugin, OAuthPlugin, SessionManagementPlugin, oauth::OAuthProvider},
+    prelude::{AuthRequest, HttpMethod},
     seaorm::{DatabaseConnection, SeaOrmStore},
 };
 use sqlx::MySqlPool;
 use tokio::sync::Semaphore;
 
 use super::auth_schema::BesolarAuthSchema;
+use super::google::GoogleFlow;
 use crate::{infrastructure::config::Config, measurement_api::models::ErrorResponse};
 
-pub async fn router(config: &Config, pool: MySqlPool) -> Result<Router, String> {
-    let settings = AuthConfig::new(config.auth_secret.clone())
+pub type SessionAuth = Arc<BetterAuth<BesolarAuthSchema>>;
+
+pub async fn build(config: &Config, pool: MySqlPool) -> Result<SessionAuth, String> {
+    let mut settings = AuthConfig::new(config.auth_secret.clone())
         .base_url(config.auth_base_url.as_str())
         .trusted_origins(config.auth_trusted_origins.clone())
         .session_expires_in(chrono::Duration::seconds(config.auth_session_ttl_secs))
         .session_update_age(chrono::Duration::hours(24))
         .password_min_length(12)
         .password_max_length(128);
-    let auth = Arc::new(
-        BetterAuth::<BesolarAuthSchema>::new(settings.clone())
-            .store(SeaOrmStore::<BesolarAuthSchema>::new(
-                settings,
-                DatabaseConnection::from(pool),
-            ))
-            .csrf(CsrfConfig::new().enabled(true))
-            .rate_limit(
-                RateLimitConfig::new()
-                    .enabled(true)
-                    .default_limit(Duration::from_secs(60), 100.0)
-                    .endpoint("/sign-in/email", Duration::from_secs(60), 10.0)
-                    .endpoint("/sign-up/email", Duration::from_secs(60), 5.0),
-            )
-            .plugin(EmailPasswordPlugin::new())
-            .plugin(SessionManagementPlugin::new())
-            .build()
-            .await
-            .map_err(|_| {
-                String::from(
-                    "Better Auth ni mogoče pripraviti. Preveri nastavitve in prijavno shemo.",
-                )
-            })?,
-    );
-    Ok(auth
-        .clone()
+    settings.account.account_linking.disable_implicit_linking = true;
+    settings.account.encrypt_oauth_tokens = Some(true);
+    settings.api_error.error_url = Some(format!("{}/prijava", config.auth_base_url));
+    let builder = BetterAuth::<BesolarAuthSchema>::new(settings.clone())
+        .store(SeaOrmStore::<BesolarAuthSchema>::new(
+            settings,
+            DatabaseConnection::from(pool),
+        ))
+        .csrf(CsrfConfig::new().enabled(true))
+        .rate_limit(
+            RateLimitConfig::new()
+                .enabled(true)
+                .default_limit(Duration::from_secs(60), 100.0)
+                .endpoint("/sign-in/email", Duration::from_secs(60), 10.0)
+                .endpoint("/sign-up/email", Duration::from_secs(60), 5.0)
+                .endpoint("/sign-in/social", Duration::from_secs(60), 10.0),
+        )
+        .plugin(EmailPasswordPlugin::new())
+        .plugin(SessionManagementPlugin::new());
+    let builder = match &config.google {
+        Some(google) => {
+            let mut provider = OAuthProvider::google(&google.client_id, &google.client_secret);
+            provider.disable_id_token_sign_in = true;
+            provider.require_email_verification = Some(true);
+            builder.plugin(OAuthPlugin::new().add_provider("google", provider))
+        }
+        None => builder,
+    };
+    let auth = Arc::new(builder.build().await.map_err(|_| {
+        String::from("Better Auth ni mogoče pripraviti. Preveri nastavitve in prijavno shemo.")
+    })?);
+    Ok(auth)
+}
+
+pub fn router(config: &Config, auth: SessionAuth) -> Router {
+    let google = GoogleFlow::new(config);
+    auth.clone()
         .axum_router()
         .with_state(auth)
-        .layer(middleware::from_fn(allowed_route))
+        .route(
+            "/providers",
+            axum::routing::get({
+                let google = google.clone();
+                async move |headers: axum::http::HeaderMap| google.status(&headers)
+            }),
+        )
+        .layer(middleware::from_fn_with_state(google, allowed_route))
         .layer(middleware::from_fn_with_state(
             Arc::new(Semaphore::new(config.auth_max_concurrent)),
             limit_password_work,
-        )))
+        ))
 }
 
-async fn allowed_route(request: Request, next: Next) -> Response {
+pub async fn session_user(
+    auth: &SessionAuth,
+    cookies: &str,
+) -> better_auth::AuthResult<Option<String>> {
+    let mut request = AuthRequest::new(HttpMethod::Get, "/get-session");
+    request.headers.insert("cookie".into(), cookies.into());
+    let manager = auth.session_manager();
+    let Some(token) = manager.extract_session_token(&request) else {
+        return Ok(None);
+    };
+    manager
+        .get_session(&token)
+        .await?
+        .map(|session| session.user_id.typed().cloned())
+        .transpose()
+}
+
+async fn allowed_route(State(google): State<GoogleFlow>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
+    match (request.method(), path) {
+        (&Method::POST, "/sign-in/social") => return google.start(request, next).await,
+        (&Method::GET, "/callback/google") if google.enabled() => {
+            return google.callback(next.run(request).await);
+        }
+        _ => {}
+    }
     let allowed = match *request.method() {
-        Method::GET => path == "/get-session",
+        Method::GET => matches!(path, "/get-session" | "/providers"),
         Method::POST => matches!(path, "/sign-up/email" | "/sign-in/email" | "/sign-out"),
         _ => false,
     };

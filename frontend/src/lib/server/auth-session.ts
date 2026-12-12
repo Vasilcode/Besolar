@@ -62,6 +62,54 @@ export async function readAuthUser(event: RequestEvent): Promise<{ user: AuthUse
 	} catch { return { user: null, authUnavailable: true }; }
 }
 
+export async function googleAvailable(event: RequestEvent): Promise<boolean> {
+	try {
+		const response = await callAuth(event, 'providers');
+		return response.ok && (await response.json()).google === true;
+	} catch { return false; }
+}
+
+function googleRedirect(location: string): Response {
+	return new Response(null, {
+		status: 303,
+		headers: { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
+	});
+}
+
+export async function startGoogle(event: RequestEvent): Promise<Response> {
+	try {
+		const response = await callAuth(event, 'sign-in/social', {});
+		if (response.ok) {
+			const data = await response.json();
+			if (typeof data.url === 'string') {
+				const target = new URL(data.url);
+				if (target.origin === 'https://accounts.google.com' && target.pathname === '/o/oauth2/v2/auth'
+					&& !target.username && !target.password) return googleRedirect(target.href);
+			}
+		}
+	} catch {
+		return googleRedirect('/prijava?google=failed');
+	}
+	return googleRedirect('/prijava?google=failed');
+}
+
+export async function finishGoogle(event: RequestEvent): Promise<Response> {
+	try {
+		const response = await proxyApi(event.request, 'auth/callback/google', {
+			backendUrl: BACKEND_URL, key: API_HMAC_KEY, clientIp: event.getClientAddress()
+		});
+		if (response.ok) {
+			const result = (await response.json()).google;
+			applyCookies(event, response);
+			if (result === 'success') return googleRedirect('/');
+			if (result === 'cancelled' || result === 'existing') return googleRedirect(`/prijava?google=${result}`);
+		}
+	} catch {
+		return googleRedirect('/prijava?google=failed');
+	}
+	return googleRedirect('/prijava?google=failed');
+}
+
 export async function submitAuthForm(event: RequestEvent, endpoint: 'sign-in/email' | 'sign-up/email') {
 	if (event.request.headers.get('origin') !== event.url.origin) return fail(403, { message: 'Izvor zahteve ni dovoljen.', email: '', name: '' });
 	let payload: Record<string, string>;

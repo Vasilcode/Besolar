@@ -1,17 +1,18 @@
 <script lang="ts">
  import DetailDialog from '#lib/components/ui/detail-dialog.svelte';
+ import ReportDialog from '#lib/components/dashboard/report-dialog.svelte';
 	import { onMount, tick } from 'svelte';
  import { page } from '$app/state';
  import { goto, invalidateAll } from '$app/navigation';
  import { enhance, type SubmitFunction } from '$app/forms';
 	import type { PageProps } from './$types';
 	let { data, form }: PageProps = $props();
-	import { ArrowLeft, ArrowRight, ArrowLeftRight, CalendarDays, ChartNoAxesCombined, ChartColumnIncreasing, ChevronDown, CircleHelp, Database, Download, MapPin, Menu, ShieldCheck, UserRound, Wallet, X } from '@lucide/svelte';
+	import { ArrowLeft, ArrowRight, ArrowLeftRight, CalendarDays, ChartNoAxesCombined, ChartColumnIncreasing, ChevronDown, CircleHelp, Database, Download, List, MapPin, Menu, ShieldCheck, UserRound, Wallet, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import BrandLogo from '#lib/components/brand/brand-logo.svelte';
 	import ThemeToggle from '#lib/components/theme/theme-toggle.svelte';
  import EnergySummary from '#lib/components/dashboard/energy-summary.svelte';
- import {calendarLabel,countLabel,shortCalendarLabel,shiftCalendarDay} from '#lib/charts/overview.js';
+ import {calendarLabel,countLabel,energyStatus,shortCalendarLabel,shiftCalendarDay} from '#lib/charts/overview.js';
 	const periodModule = () => import('#lib/components/dashboard/period-overview.svelte');
  let pro=$derived(data.viewMode==='pro');
 	let view=$derived(page.url.searchParams.get('view')==='period'?'period':'day');
@@ -90,8 +91,6 @@
  const patternsModule=()=>import('#lib/components/dashboard/historical-patterns.svelte');
  const durationModule=()=>import('#lib/components/dashboard/duration-curve.svelte');
  const insightsModule=()=>import('#lib/components/dashboard/energy-insights.svelte');
- const reportsModule=()=>import('#lib/components/dashboard/energy-reports.svelte');
- let reportsOpen=$state(false);
  let insightsOpen=$state(false);
  let durationOpen=$state(false);
  let patternsOpen=$state(false);
@@ -107,6 +106,7 @@
 	let metersLoading = $state(true);
 	let metersError = $state('');
 	let meterId = $state('');
+ let selectedMeter = $derived(meters.find((meter) => String(meter.id) === meterId));
 	let date = $state('');
 	let availability = $state.raw<MeterAvailability | null>(null);
 	let availabilityError = $state('');
@@ -143,6 +143,7 @@
 	let energyTogether = $derived(together && series?.quantity==='energy' && series.direction==='import' && exportSeries!==undefined);
 	let importAnalysis = $derived(current?.series.find(s => s.quantity === 'energy' && s.direction === 'import')?.analysis);
 	let exportAnalysis = $derived(current?.series.find(s => s.quantity === 'energy' && s.direction === 'export')?.analysis);
+ let dailyCoverage = $derived(energyStatus(importAnalysis,exportAnalysis));
 	let balance = $derived(current?.energyBalance);
 	let coverage = $derived(series?.analysis?.coverage);
 
@@ -151,6 +152,7 @@
 	let visibleRows = $derived(showAll ? measurements : measurements.slice(0, 8));
 
 	let ready = $derived(status === 'ready' && current !== null);
+ let selectedCoverageAlert = $derived(ready && !dailyCoverage.needsAttention && coverage && coverage.status!=='complete');
 
 	function stepDay(direction:number){
   if(!date||!availability?.firstDate||!availability.lastDate)return;
@@ -168,7 +170,11 @@
 			const data = await getMeters(fetch, controller.signal);
 			if (controller.signal.aborted) return;
 			meters = data;
-			if (!data.some((item) => String(item.id) === meterId)) meterId = data[0] ? String(data[0].id) : '';
+			if (!data.some((item) => String(item.id) === meterId)) {
+    const requested = page.url.searchParams.get('meter');
+    const initial = data.find((item) => String(item.id) === requested) ?? data[0];
+    meterId = initial ? String(initial.id) : '';
+   }
 		} catch (error) {
 			if (controller.signal.aborted) return;
 			metersError = error instanceof Error ? error.message : 'Merilnih mest ni mogoče naložiti.';
@@ -299,7 +305,7 @@
               <h1>{view === 'day' && section !== 'data' ? 'Vaš pregled elektrike' : screenTitle}</h1>
               {#if view === 'period'}<p class="page-description">{screenDescriptions[screenTitle]}</p>{/if}
              </div>
-             <span class="test-label">Testni podatki</span>
+             {#if selectedMeter?.source==='demo'}<span class="test-label">Testni podatki</span>{/if}
             </div>
             <section class="selection-panel" class:daily-selection={view === 'day'} aria-label="Izbira podatkov">
              <div class="meter-control">
@@ -345,7 +351,7 @@
 			<div class="request-status" aria-live="polite" aria-atomic="true">
 				{#if metersError}<div class="state-message" role="alert"><div><strong>Merilnih mest ni mogoče naložiti</strong><p>{metersError}</p></div><Button variant="outline" size="sm" onclick={() => void loadMeters()}>Poskusi znova</Button></div>
 				{:else if metersLoading}<p class="state-message">Nalagam merilna mesta …</p>
-				{:else if !meters.length}<p class="state-message">Trenutno ni na voljo nobenega merilnega mesta. Ko bo uvoz na voljo, boste lahko svoje merilno mesto povezali s portalom Moj Elektro.</p>
+				{:else if !meters.length}<div class="state-message"><p>Za prikaz meritev dodajte svoje merilno mesto.</p><a class="account-link" href="/profil#dodaj-podatke">Dodaj podatke</a></div>
 				{:else if availabilityError}<div class="state-message" role="alert"><div><strong>Podatki o razpoložljivih dneh trenutno niso dosegljivi</strong><p>{availabilityError}</p></div><Button variant="outline" size="sm" onclick={() => availabilityRetry += 1}>Poskusi znova</Button></div>
 				{:else if availabilityLoading}<p class="state-message">Preverjam razpoložljive meritve …</p>
 				{:else if availability && !availability.lastDate}<p class="state-message">Za izbrano merilno mesto še ni podprtih meritev.</p>
@@ -357,7 +363,7 @@
 				{#if availability?.lastDate && availability.meter.id===Number(meterId)}{#key availability.meter.id}{#await periodModule()}<p>Pripravljam pregled obdobij …</p>{:then {default:PeriodOverview}}<PeriodOverview {availability} {pro} requestedSection={section} onSectionChange={changeSection} externalNavigation />{:catch}<p role="alert">Pregleda obdobij ni mogoče naložiti. Osvežite stran.</p>{/await}{/key}{/if}
 			{:else}
             {#if ready}
-             <EnergySummary imported={importAnalysis} exported={exportAnalysis} {balance} onQuality={() => qualityOpen = true} />
+             <EnergySummary imported={importAnalysis} exported={exportAnalysis} {balance} onQuality={() => qualityOpen = true} qualityDialogId="daily-quality-dialog" />
             {/if}
             {@render dataFreshness()}
 
@@ -382,10 +388,8 @@
 				{:else}<div class="empty-chart"><ChartNoAxesCombined size={28} /><span>{status === 'loading' || metersLoading ? 'Pripravljam dnevni prikaz …' : 'Graf se bo prikazal, ko bodo meritve na voljo.'}</span></div>{/if}
 			</section>
             </div>
-  {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-insights" bind:open={insightsOpen} title="Ugotovitve in naslednji koraki" wide>{#if insightsOpen}<div class="quality-content">{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={date} to={date} {pro}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
-  {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-reports" bind:open={reportsOpen} title="Poročila in izvoz" wide>{#if reportsOpen}<div class="quality-content">{#await reportsModule()}<p>Pripravljam poročila …</p>{:then {default:Reports}}<Reports {availability} from={date} to={date} {pro}/>{:catch}<p role="alert">Poročil ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
             {#if pro&&ready}<section class="power-details" aria-label="Podrobnosti moči odjema"><h2>Moč odjema</h2><dl><div><dt>Povprečna moč v času z uporabnimi meritvami</dt><dd>{metricLabel(importAnalysis?.available.averagePowerKw)} kW</dd></div><div><dt>Najvišja 15-minutna povprečna moč</dt><dd>{metricLabel(importAnalysis?.available.maximumPowerKw)} kW</dd></div><div><dt>Pokritost izbrane serije</dt><dd>{metricLabel(coverage?.usablePercent,2)} %<small>Uporabni intervali: {coverage?.usableIntervals??0} / {coverage?.expectedIntervals??0}</small></dd></div></dl></section>{/if}
-			<DetailDialog class="panel table-panel reading-details" id="readings" bind:open={dailyRowsOpen} title="Posamezni odčitki" wide>{#snippet label()}Prikaži posamezne {current?.intervalMinutes??15}-minutne meritve <span>{countLabel(measurements.length, 'record')}</span>{/snippet}
+			<DetailDialog class="panel table-panel reading-details" id="readings" bind:open={dailyRowsOpen} title="Posamezni odčitki" priority={ready && measurements.length > 0 && !dailyCoverage.needsAttention && !selectedCoverageAlert ? 'important' : 'standard'} icon={List} wide>{#snippet label()}Prikaži posamezne {current?.intervalMinutes??15}-minutne meritve <span>{countLabel(measurements.length, 'record')}</span>{/snippet}
 				<div class="panel-heading"><div><h2 id="table-title">Posamezni odčitki</h2><p>V tabeli so izvorne vrednosti izbrane vrste meritve{series?.unit ? ` (${series.unit})` : ''}.</p></div><Button variant="outline" onclick={downloadCsv} disabled={!ready||!measurements.length}><Download size={18}/>Prenesi meritve</Button></div>
 				<div class="table-scroll"><table><thead><tr><th scope="col">Interval meritve</th><th scope="col">Merilno mesto</th><th scope="col">Vrsta</th><th scope="col" class="number-cell">Vrednost{series?.unit ? ` (${series.unit})` : ''}</th><th scope="col">Uporabnost in oznake kakovosti</th></tr></thead><tbody>
 					{#each visibleRows as row (row.id)}<tr><td class="time-cell"><time datetime={row.timestamp}>{readingStates.get(row.id)==='offGrid'?`Čas zapisa: ${localTime(row.timestamp,true)}`:intervalLabel(row.timestamp, current?.intervalMinutes ?? 15)}</time></td><td>{current?.meter.name}</td><td>{series?.label}</td><td class="number-cell value-cell">{row.value.replace('.', ',')}</td><td>{#if readingStates.get(row.id) in excludedReading}<strong class="reading-notice">{excludedReading[readingStates.get(row.id) as keyof typeof excludedReading]}</strong>{/if}<span class:flagged={row.hasQualityFlags} class="quality-tag">{row.hasQualityFlags ? 'Prisotna oznaka' : 'Brez dodatne oznake'}</span>{#if row.hasQualityFlags}<DetailDialog class="quality-details" title="Podrobnosti"><code>{JSON.stringify(row.readingQualities)}</code></DetailDialog>{/if}</td></tr>
@@ -393,7 +397,9 @@
 				</tbody></table></div>
 				<div class="table-footer"><span>Prikaz odčitkov: {visibleRows.length} / {measurements.length}</span>{#if measurements.length > 8}<Button variant="ghost" size="sm" onclick={() => showAll = !showAll}>{showAll ? 'Prikaži manj' : 'Prikaži vse odčitke'}</Button>{/if}</div>
 			</DetailDialog>
-            {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-quality" bind:open={qualityOpen} title="Pokritost in kakovost podatkov" wide>{#if qualityOpen}<div class="quality-content">{#await qualityModule()}<p>Pripravljam pregled kakovosti …</p>{:then {default:MeasurementQuality}}<MeasurementQuality meterId={availability.meter.id} from={date} to={date} {availability} {pro} preferredReadingType={readingType}/>{:catch}<p role="alert">Pregleda kakovosti ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
+  {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-insights" bind:open={insightsOpen} title="Ugotovitve in naslednji koraki" wide>{#if insightsOpen}<div class="quality-content">{#await insightsModule()}<p>Pripravljam ugotovitve …</p>{:then {default:Insights}}<Insights {availability} from={date} to={date} {pro}/>{:catch}<p role="alert">Ugotovitev ni mogoče odpreti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
+  {#if availability&&date}<ReportDialog id="daily-reports" {availability} from={date} to={date} {pro} />{/if}
+            {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-quality" bind:open={qualityOpen} title="Pokritost in kakovost podatkov" priority={selectedCoverageAlert?'attention':'standard'} wide>{#snippet label()}{selectedCoverageAlert?(coverage?.missingIntervals?'Preveri manjkajoče meritve':'Preveri izbrane meritve'):'Pokritost in kakovost podatkov'}{/snippet}{#if qualityOpen}<div class="quality-content">{#await qualityModule()}<p>Pripravljam pregled kakovosti …</p>{:then {default:MeasurementQuality}}<MeasurementQuality meterId={availability.meter.id} from={date} to={date} {availability} {pro} preferredReadingType={readingType}/>{:catch}<p role="alert">Pregleda kakovosti ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
   {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-night" bind:open={nightOpen} title="Nočni odjem in osnovna obremenitev" wide>{#if nightOpen}<div class="quality-content">{#await nightModule()}<p>Pripravljam nočni pregled …</p>{:then {default:NightOverview}}<NightOverview meterId={availability.meter.id} from={date} to={date}/>{:catch}<p role="alert">Nočnega pregleda ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
   {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-patterns" bind:open={patternsOpen} title="Primerjava s preteklimi meritvami" wide>{#if patternsOpen}<div class="quality-content">{#await patternsModule()}<p>Pripravljam primerjavo …</p>{:then {default:HistoricalPatterns}}<HistoricalPatterns meterId={availability.meter.id} from={date} to={date}/>{:catch}<p role="alert">Primerjave ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
   {#if availability&&date}<DetailDialog class="quality-details-panel" id="daily-load" bind:open={durationOpen} title="Konice in trajanje obremenitve" wide>{#if durationOpen}<div class="quality-content">{#await durationModule()}<p>Pripravljam pregled obremenitev …</p>{:then {default:DurationOverview}}<DurationOverview meterId={availability.meter.id} from={date} to={date} {pro}/>{:catch}<p role="alert">Pregleda obremenitev ni mogoče naložiti. Osvežite stran.</p>{/await}</div>{/if}</DetailDialog>{/if}
@@ -403,7 +409,7 @@
 				{#if diagnosticsOpen}{#await connectionModule()}<p>Pripravljam preverjanje povezave …</p>{:then { default: BackendConnection }}<BackendConnection />{:catch}<p>Preverjanja ni mogoče naložiti.</p>{/await}{/if}
 			</DetailDialog>{/if}
 			{#if !pro}<p class="pro-hint">Za primerjavo obdobij, podrobnosti o moči in finančni pregled odprite <a href="/profil">Elektrarna Pro · Podrobne analize</a>. Oba pogleda uporabljata iste meritve.</p>{/if}
-			<DetailDialog class="source-note" id="data-source" bind:open={sourceOpen} title="O podatkih in izračunih">{#snippet label()}<ShieldCheck size={18} /> O podatkih in izračunih{/snippet}<div><p>Prikazane meritve so iz testne baze. Ob odprtju pregleda vidite zadnji dan, za katerega so na izbranem merilnem mestu na voljo meritve.</p><p>V pregledu vidite odčitke izbranega merilnega mesta in podatek o tem, koliko jih je na voljo. {#if pro}Podatke preberemo iz MySQL prek Rust API-ja. Energijo (kWh) in povprečno moč (kW) prikazujemo v ločenih serijah.{/if} Podatek o oddaji zajema samo energijo, ki je šla v omrežje. Za pregled celotne proizvodnje potrebujete tudi podatke elektrarne. Povzetke zaokrožimo na največ tri decimalna mesta. V dnevni tabeli in izvozu so odčitki zapisani z vsemi izvirnimi decimalkami. Oznaka kakovosti sama po sebi ne pomeni napake meritve.</p></div></DetailDialog>
+			<DetailDialog class="source-note" id="data-source" bind:open={sourceOpen} title="O podatkih in izračunih">{#snippet label()}<ShieldCheck size={18} /> O podatkih in izračunih{/snippet}<div><p>{#if selectedMeter?.source==='demo'}Prikazane meritve so iz testne baze. {:else if selectedMeter?.source==='mojElektro'}Prikazane meritve so bile uvožene iz portala Moj Elektro. {:else if selectedMeter?.source==='mojElektroFile'}Prikazane meritve so iz naložene datoteke Moj Elektro. Za osvežitev naložite nov izvoz. {/if}Ob odprtju pregleda vidite zadnji dan, za katerega so na izbranem merilnem mestu na voljo meritve.</p><p>V pregledu vidite odčitke izbranega merilnega mesta in podatek o tem, koliko jih je na voljo. {#if pro}Energijo (kWh) in povprečno moč (kW) prikazujemo v ločenih serijah.{/if} Podatek o oddaji zajema samo energijo, ki je šla v omrežje. Za pregled celotne proizvodnje potrebujete tudi podatke elektrarne. Povzetke zaokrožimo na največ tri decimalna mesta. V dnevni tabeli in izvozu so odčitki zapisani z vsemi izvirnimi decimalkami. Oznaka kakovosti sama po sebi ne pomeni napake meritve.</p></div></DetailDialog>
 			<footer class="page-footer"><span>elektrarna.si · Razvojni predogled</span><span>Zgodovinski podatki, brez spremljanja v živo</span></footer>
 		</main>
 	</div>

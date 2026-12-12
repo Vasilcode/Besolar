@@ -1,7 +1,9 @@
 <script lang="ts">
  import type { Snippet } from 'svelte';
+ import type { CircleAlert } from '@lucide/svelte';
  import { Button } from './button/index.js';
  import { closeOnBackdrop } from './close-on-backdrop.js';
+ import DetailTrigger, { type DetailPriority } from './detail-trigger.svelte';
 
  let {
   title,
@@ -9,6 +11,8 @@
   class: className,
   wide = false,
   open = $bindable(false),
+  priority = 'standard',
+  icon,
   label,
   children
  }: {
@@ -17,11 +21,14 @@
   class?: string;
   wide?: boolean;
   open?: boolean;
+  priority?: DetailPriority;
+  icon?: typeof CircleAlert;
   label?: Snippet;
   children: Snippet;
  } = $props();
 
  const uid = $props.id();
+ let dialogId = $derived(id ? `${id}-dialog` : `${uid}-dialog`);
  let dialog = $state<HTMLDialogElement>();
  let trigger: HTMLButtonElement | null = $state(null);
 
@@ -42,10 +49,10 @@
 </script>
 
 <div {id} class={className}>
- <Button variant="outline" class="detail-trigger" bind:ref={trigger} aria-haspopup="dialog" aria-controls={`${uid}-dialog`} onclick={() => open = true}>
+ <DetailTrigger {priority} {icon} bind:ref={trigger} controlId={dialogId} onclick={() => open = true}>
   {#if label}{@render label()}{:else}{title}{/if}
- </Button>
- <dialog bind:this={dialog} use:closeOnBackdrop id={`${uid}-dialog`} aria-labelledby={`${uid}-title`} class:wide onclose={closed}>
+ </DetailTrigger>
+ <dialog bind:this={dialog} use:closeOnBackdrop id={dialogId} aria-labelledby={`${uid}-title`} class:wide onclose={closed}>
   <header>
    <h2 id={`${uid}-title`}>{title}</h2>
    <Button variant="outline" onclick={() => dialog?.close()}>Zapri</Button>
@@ -55,14 +62,6 @@
 </div>
 
 <style>
- :global(button.detail-trigger) {
-  height: auto;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 10px 14px;
-  white-space: normal;
-  text-align: left;
- }
  dialog {
   width: min(42rem, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);

@@ -10,12 +10,20 @@ pub struct Config {
     pub auth_trusted_origins: Vec<String>,
     pub auth_session_ttl_secs: i64,
     pub auth_max_concurrent: usize,
+    pub google: Option<GoogleCredentials>,
     pub api_hmac_key: SigningKey,
     pub database_options: MySqlConnectOptions,
     pub db_max_connections: u32,
     pub db_acquire_timeout_secs: u64,
     pub backend_host: IpAddr,
     pub backend_port: u16,
+    pub demo_meters_enabled: bool,
+    pub redis: Option<redis::Client>,
+}
+
+pub struct GoogleCredentials {
+    pub client_id: String,
+    pub client_secret: String,
 }
 
 impl Config {
@@ -83,7 +91,31 @@ impl Config {
         if auth_max_concurrent > 16 {
             return Err(String::from("AUTH_MAX_CONCURRENT mora biti med 1 in 16."));
         }
+        let client_id = read_or_default(&lookup, "GOOGLE_CLIENT_ID", "")?;
+        let client_secret = read_or_default(&lookup, "GOOGLE_CLIENT_SECRET", "")?;
+        let google = match (client_id.trim(), client_secret.trim()) {
+            ("", "") => None,
+            ("", _) | (_, "") => {
+                return Err(
+                    "Za Google prijavo nastavite GOOGLE_CLIENT_ID in GOOGLE_CLIENT_SECRET.".into(),
+                );
+            }
+            (id, secret) => Some(GoogleCredentials {
+                client_id: id.to_owned(),
+                client_secret: secret.to_owned(),
+            }),
+        };
+        let redis_url = read_or_default(&lookup, "REDIS_URL", "")?;
+        let redis = match redis_url.trim() {
+            "" => None,
+            url => Some(
+                redis::Client::open(url)
+                    .map_err(|_| "REDIS_URL ni veljaven naslov Redis.".to_owned())?,
+            ),
+        };
         Ok(Self {
+            redis,
+            google,
             auth_max_concurrent,
             auth_secret,
             auth_base_url,
@@ -95,6 +127,9 @@ impl Config {
             db_acquire_timeout_secs: positive_number(&lookup, "DB_ACQUIRE_TIMEOUT_SECS", "5")?,
             backend_host,
             backend_port: positive_number(&lookup, "BACKEND_PORT", "3000")?,
+            demo_meters_enabled: read_or_default(&lookup, "DEMO_METERS_ENABLED", "false")?
+                .parse()
+                .map_err(|_| "DEMO_METERS_ENABLED mora biti true ali false.".to_owned())?,
         })
     }
 }

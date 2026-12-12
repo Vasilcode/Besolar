@@ -98,9 +98,9 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/migrations/0001_legacy_baseline.sql"
         )))
-            .execute(&pool)
-            .await
-            .unwrap();
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::raw_sql(
             "INSERT INTO merilna_mesta(id,usage_point,narocnik) VALUES(1,'qa-1','Podjetje'),(2,'qa-2','podjetje');
              INSERT INTO meritve(id,merilno_mesto_id,reading_type,cas_utc,cas_izvorni,vrednost)
@@ -171,7 +171,7 @@ mod tests {
         ] {
             assert!(sqlx::query(statement).execute(&pool).await.is_err());
         }
-        sqlx::raw_sql("DROP TABLE verifications; DROP TABLE sessions; DROP TABLE accounts; DROP TABLE users; DROP TABLE meritve; DROP TABLE uvozi; DROP TABLE merilna_mesta; DROP TABLE narocniki; DROP TABLE _sqlx_migrations;")
+        sqlx::raw_sql("DROP TABLE electricity_bills; DROP TABLE moj_elektro_file_meters; DROP TABLE moj_elektro_connections; DROP TABLE verifications; DROP TABLE sessions; DROP TABLE accounts; DROP TABLE meritve; DROP TABLE uvozi; DROP TABLE merilna_mesta; DROP TABLE users; DROP TABLE narocniki; DROP TABLE _sqlx_migrations;")
             .execute(&pool).await.unwrap();
         run(&pool).await.unwrap();
         let migrations: i64 =

@@ -315,6 +315,11 @@ async fn build(
         };
     }
     let meter_id = measurements::parse_meter_id(&id)?;
+    macro_rules! read_core {
+        ($method:ident,$q:expr) => {
+            value(analytics::$method(&pool, meter_id, query($q)?.0).await?)?
+        };
+    }
     macro_rules! read_in_snapshot {
         ($method:ident,$input:expr) => {{
             let mut connection = pool.acquire().await.map_err(|_| {
@@ -375,10 +380,10 @@ async fn build(
         );
         sections.push(b::overview(&overview, pro));
     }
-    let quality = read!(quality, json!({"from":input.from,"to":input.to}));
+    let quality = read_core!(read_quality, json!({"from":input.from,"to":input.to}));
     sections.push(b::quality(&quality, pro));
-    let night = read!(
-        night,
+    let night = read_core!(
+        read_night,
         json!({"from":input.analysis_from,"to":input.analysis_to,"startHour":input.start_hour,"endHour":input.end_hour})
     );
     let mut night_section = b::night(&night);
@@ -454,13 +459,13 @@ async fn build(
         }
         first = end + Duration::days(1);
     }
-    let duration = read!(
-        duration_curve,
+    let duration = read_core!(
+        read_duration,
         json!({"from":input.from,"to":input.to,"thresholdKw":input.threshold_kw})
     );
     sections.push(b::duration(&duration, pro));
     if pro {
-        let profile = read!(profile, json!({"from":input.from,"to":input.to}));
+        let profile = read_core!(read_profile, json!({"from":input.from,"to":input.to}));
         sections.push(b::profile(&profile));
         let seasons = read_in_snapshot!(
             read_seasons,

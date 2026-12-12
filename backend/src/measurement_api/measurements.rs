@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, btree_map::Entry};
 
-use backend::calculations::energy::{
-    CalculationWindow, EnergyBalance, SeriesCalculator, SeriesKind, SeriesStatistics,
-    energy_balance,
-};
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::QueryRejection},
     http::StatusCode,
+};
+use backend::calculations::energy::{
+    CalculationWindow, EnergyBalance, SeriesCalculator, SeriesKind, SeriesStatistics,
+    energy_balance,
 };
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use chrono_tz::Europe::Ljubljana;

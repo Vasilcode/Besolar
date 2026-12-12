@@ -13,10 +13,16 @@ services:
       AUTH_TRUSTED_ORIGINS: "${AUTH_TRUSTED_ORIGINS:-http://localhost:5180}"
       AUTH_MAX_CONCURRENT: "${AUTH_MAX_CONCURRENT:-2}"
       AUTH_SESSION_TTL_SECS: "${AUTH_SESSION_TTL_SECS:-604800}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       BACKEND_HOST: "0.0.0.0"
       BACKEND_PORT: "3000"
       DB_MAX_CONNECTIONS: "${DB_MAX_CONNECTIONS-5}"
       DB_ACQUIRE_TIMEOUT_SECS: "${DB_ACQUIRE_TIMEOUT_SECS-5}"
+      REDIS_URL: "${REDIS_URL-redis://redis:6379}"
+      DEMO_METERS_ENABLED: "${DEMO_METERS_ENABLED:-true}"
+      MOJ_ELEKTRO_ENVIRONMENT: "${MOJ_ELEKTRO_ENVIRONMENT:-production}"
+      MOJ_ELEKTRO_ENCRYPTION_KEY: "${MOJ_ELEKTRO_ENCRYPTION_KEY:-}"
     ports:
       - "127.0.0.1:3001:3000"
     volumes:
@@ -31,6 +37,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      redis:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health > /dev/null"]
       interval: 5s
@@ -61,6 +69,10 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
 
   mysql:
     image: mysql:8.4

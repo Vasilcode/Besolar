@@ -1,4 +1,5 @@
 export interface Meter {
+	source?: 'demo' | 'mojElektro' | 'mojElektroFile';
 	id: number;
 	name: string;
 }

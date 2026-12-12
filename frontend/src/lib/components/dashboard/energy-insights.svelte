@@ -1,5 +1,6 @@
 <script lang="ts">
  import DetailDialog from '#lib/components/ui/detail-dialog.svelte';
+ import DetailTrigger from '#lib/components/ui/detail-trigger.svelte';
  import {tick} from 'svelte';
  import {getInsights} from '#lib/api/client.js';
  import {insightDefinitions,insightFacts,insightSources} from '#lib/insights.js';
@@ -10,12 +11,13 @@
  import {closeOnBackdrop} from '#lib/components/ui/close-on-backdrop.js';
  import type {InsightFinding,InsightsReport,MeterAvailability} from '#lib/types/energy.js';
  const uid=$props.id();
- let {availability,from,to,pro=false}:{availability:MeterAvailability;from:string;to:string;pro?:boolean}=$props();
+ let {availability,from,to,pro=false,onReport}:{availability:MeterAvailability;from:string;to:string;pro?:boolean;onReport?:(report:InsightsReport)=>void}=$props();
  let anchor=$state(''),threshold=$state('5'),start=$state(22),end=$state(6),applied=$state({threshold:'5',start:22,end:6}),retry=$state(0);
  let result=$state.raw<InsightsReport|null>(null),loading=$state(false),error=$state(''),all=$state(false);
  let dialog:HTMLDialogElement,review=$state<InsightFinding|null>(null);
  let window=$derived(heatmapWindow(from,to,anchor||to));
  let visible=$derived(all?result?.findings:result?.findings.slice(0,3));
+ let priorityFinding=$derived(visible?.find(f=>f.priority==='data'||f.priority==='review'));
  let dirty=$derived(threshold.replace(',','.')!==applied.threshold||start!==applied.start||end!==applied.end);
  const sourceModules={quality:()=>import('./measurement-quality.svelte'),night:()=>import('./night-overview.svelte'),patterns:()=>import('./historical-patterns.svelte'),load:()=>import('./duration-curve.svelte')};
  const localDay=(value:string)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
@@ -32,7 +34,7 @@
   const id=availability.meter.id,a=window.from,b=window.to,settings=applied;void retry;
   closeReview();result=null;loading=true;error='';all=false;
   const abort=new AbortController();
-  void getInsights(id,a,b,settings.threshold,settings.start,settings.end,fetch,abort.signal).then(data=>{if(!abort.signal.aborted)result=data;}).catch((e:unknown)=>{if(!abort.signal.aborted)error=e instanceof Error?e.message:'Ugotovitev ni mogoče pripraviti.';}).finally(()=>{if(!abort.signal.aborted)loading=false;});
+  void getInsights(id,a,b,settings.threshold,settings.start,settings.end,fetch,abort.signal).then(data=>{if(!abort.signal.aborted){result=data;onReport?.(data);}}).catch((e:unknown)=>{if(!abort.signal.aborted)error=e instanceof Error?e.message:'Ugotovitev ni mogoče pripraviti.';}).finally(()=>{if(!abort.signal.aborted)loading=false;});
   return()=>{abort.abort();dialog?.close();};
  });
 </script>
@@ -51,13 +53,13 @@
     {#if f.focus}<p class="focus">{f.kind==='thresholdDuration'?'Najdaljše opaženo zaporedje':f.kind.startsWith('persistent')?'Označeni niz dni':'Interval največje vrednosti'}: {#if f.kind.startsWith('persistent')}{calendarLabel(localDay(f.focus.startUtc))}–{calendarLabel(localDay(new Date(Date.parse(f.focus.endUtc)-1).toISOString()))}{:else}{fullTime(f.focus.startUtc)}–{fullTime(f.focus.endUtc)}{/if}.</p>{/if}
     <p class="action">{definition.action}</p>
     <DetailDialog class="evidence" title="Podlaga in omejitve"><p>{definition.explanation}</p><p>Izbor: {calendarLabel(result.from)}–{calendarLabel(result.to)}. Uporabni intervali za izbrano smer: {coverage.usableIntervals} od {coverage.expectedIntervals} ({metricLabel(coverage.usablePercent,2)} %). Od uporabnih intervalov jih ima oznako kakovosti {coverage.annotatedIntervals}. Pokritost velja za celotno izbrano obdobje.</p>{#if f.source==='patterns'}<p>Referenca: {calendarLabel(result.referenceFrom)}–{calendarLabel(result.referenceTo)}, iste ure istih dni tedna. Primerjalni razpon določimo s kvartiloma in 1,5-kratnikom medkvartilnega razmika (IQR). Odstopanje označimo, če je moč zunaj razpona in se od mediane razlikuje za vsaj 0,25 kW ter vsaj 25 % mediane. Za primerjavo uporabimo le meritve pred izbranim obdobjem.</p>{/if}<dl>{#each f.evidence as fact}<div><dt>{insightFacts[fact.key][0]}</dt><dd title={fact.value}>{value(fact.key,fact.value)} {insightFacts[fact.key][1]}</dd></div>{/each}</dl><p>Števec beleži prevzem iz omrežja in oddajo vanj. Za podatke o celotni porabi in proizvodnji, porabi posameznih naprav, okvarah ali prihrankih bi potrebovali dodatne vire.</p></DetailDialog>
-    <Button variant="outline" onclick={()=>void openReview(f)}>Odpri: {insightSources[f.source]}</Button>
+    <DetailTrigger controlId={`${uid}-review-dialog`} priority={f===priorityFinding?(f.priority==='data'?'attention':'important'):'standard'} onclick={()=>void openReview(f)}>Odpri: {insightSources[f.source]}</DetailTrigger>
    </article>
   {/each}</div>
   {#if result.findings.length>3}<Button variant="ghost" onclick={()=>all=!all}>{all?'Prikaži prve 3 ugotovitve':`Prikaži vseh ${result.findings.length} ugotovitev`}</Button>{/if}
   <p class="hint">Najprej so navedene omejitve meritev, sledijo odstopanja in dodatna pojasnila. Iz vrstnega reda ne morete sklepati o nevarnosti ali prihranku. Tudi če odstopanj ni, so meritve lahko nepopolne. Za oceno učinkovitosti bi potrebovali več podatkov.</p>
  {/if}
- <dialog bind:this={dialog} use:closeOnBackdrop onclose={()=>review=null} aria-labelledby={`${uid}-review-title`}>
+ <dialog id={`${uid}-review-dialog`} bind:this={dialog} use:closeOnBackdrop onclose={()=>review=null} aria-labelledby={`${uid}-review-title`}>
   {#if review&&result}<div class="review-header"><div><p class="category">Podrobnost ugotovitve · {review.direction==='import'?'Prevzem':'Oddaja'}</p><h2 id={`${uid}-review-title`}>{insightSources[review.source]}</h2><p>{calendarLabel(result.from)}–{calendarLabel(result.to)} · {availability.meter.name}</p></div><Button variant="outline" onclick={closeReview}>Zapri podrobnosti</Button></div>
    <p class="hint">Tu lahko za isto obdobje preizkusite druge nastavitve. Če želite spremeniti tudi prvotno ugotovitev, v njenem obrazcu potrdite nove nastavitve.</p>
    {#if review.source==='quality'}{#await sourceModules.quality()}<p>Nalagam podlago …</p>{:then {default:Quality}}<Quality meterId={result.meter.id} from={result.from} to={result.to} {availability} {pro} preferredDirection={review.direction}/>{:catch}<p role="alert">Podrobnosti ni mogoče odpreti.</p>{/await}

@@ -75,7 +75,8 @@ export async function getMeters(fetcher: Fetcher = fetch, signal?: AbortSignal):
 		}
 		if (ids.has(item.id)) throw new ApiError('Backend je vrnil podvojene identifikatorje merilnih mest.');
 		ids.add(item.id);
-		return { id: item.id, name: item.name };
+		const source = item.source === 'demo' || item.source === 'mojElektro' || item.source === 'mojElektroFile' ? item.source : undefined;
+		return { id: item.id, name: item.name, ...(source ? { source } : {}) };
 	});
 }
 

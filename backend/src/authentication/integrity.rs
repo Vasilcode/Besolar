@@ -9,6 +9,13 @@ use axum::{
 };
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Mutex, OnceLock},
+};
+
+const REPLAY_WINDOW_SECONDS: i64 = 60;
+const REPLAY_CAPACITY: usize = 65_536;
 
 #[derive(Clone)]
 pub struct SigningKey([u8; 32]);
@@ -34,6 +41,29 @@ impl SigningKey {
         mac.update(body);
         mac.verify_slice(&bytes).is_ok()
     }
+
+    pub(crate) fn sign_file_preview(&self, user: &str, body: &[u8], expires: i64) -> String {
+        let frame = file_preview_frame(user, body, expires);
+        format!("{expires}.{}", self.sign(&frame, b""))
+    }
+
+    pub(crate) fn verify_file_preview(
+        &self,
+        user: &str,
+        body: &[u8],
+        token: &str,
+        now: i64,
+    ) -> bool {
+        let Some((expires, signature)) = token.split_once('.') else {
+            return false;
+        };
+        let Ok(expires) = expires.parse::<i64>() else {
+            return false;
+        };
+        (now..=now.saturating_add(600)).contains(&expires)
+            && signature.len() == 64
+            && self.verify(&file_preview_frame(user, body, expires), signature)
+    }
     fn sign(&self, prefix: &str, body: &[u8]) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).expect("32-byte HMAC key");
         mac.update(prefix.as_bytes());
@@ -51,6 +81,11 @@ impl SigningKey {
     }
 }
 
+fn file_preview_frame(user: &str, body: &[u8], expires: i64) -> String {
+    let digest = framed_digest([Some(user.as_bytes()), Some(body)]);
+    format!("elektrarna-file-preview-v1\n{expires}\n{digest}\n")
+}
+
 fn framed_digest<'a>(parts: impl IntoIterator<Item = Option<&'a [u8]>>) -> String {
     let mut digest = Sha256::new();
     for part in parts {
@@ -65,8 +100,83 @@ fn framed_digest<'a>(parts: impl IntoIterator<Item = Option<&'a [u8]>>) -> Strin
     hex::encode(digest.finalize())
 }
 
+#[derive(Default)]
+struct ReplayCache {
+    seen: HashMap<String, i64>,
+    order: VecDeque<(i64, String)>,
+}
+
+impl ReplayCache {
+    /// Records the one-time nonce and returns false when it was already used.
+    fn accept(&mut self, nonce: &str, now: i64) -> bool {
+        while let Some((expires, _)) = self.order.front() {
+            if *expires > now {
+                break;
+            }
+            let (expires, key) = self.order.pop_front().expect("checked front");
+            if self.seen.get(&key) == Some(&expires) {
+                self.seen.remove(&key);
+            }
+        }
+        if self.seen.contains_key(nonce) {
+            return false;
+        }
+        if self.seen.len() >= REPLAY_CAPACITY
+            && let Some((expires, key)) = self.order.pop_front()
+            && self.seen.get(&key) == Some(&expires)
+        {
+            self.seen.remove(&key);
+        }
+        let expires = now + REPLAY_WINDOW_SECONDS;
+        self.seen.insert(nonce.to_owned(), expires);
+        self.order.push_back((expires, nonce.to_owned()));
+        true
+    }
+}
+
+fn replay_nonce(nonce: &str, now: i64) -> bool {
+    static CACHE: OnceLock<Mutex<ReplayCache>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| Mutex::new(ReplayCache::default()))
+        .lock()
+        .is_ok_and(|mut cache| cache.accept(nonce, now))
+}
+
 fn rejected(status: StatusCode, error: &'static str) -> Response {
     (status, Json(ErrorResponse { error })).into_response()
+}
+
+#[cfg(test)]
+fn test_nonce() -> String {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!(
+        "{:032x}",
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn sign_test_request(key: &SigningKey, request: &mut axum::http::Request<Vec<u8>>) {
+    let nonce = test_nonce();
+    let timestamp = chrono::Utc::now().timestamp().to_string();
+    let digest = framed_digest(
+        std::iter::once(Some(request.body().as_slice())).chain(
+            ["cookie", "origin", "user-agent", "x-forwarded-for"]
+                .map(|name| request.headers().get(name).map(HeaderValue::as_bytes)),
+        ),
+    );
+    let prefix = format!(
+        "besolar-request-v2\n{}\n{}\n{nonce}\n{timestamp}\n{digest}\n",
+        request.method(),
+        request.uri()
+    );
+    let headers = request.headers_mut();
+    headers.insert("x-besolar-nonce", nonce.parse().expect("hex nonce"));
+    headers.insert("x-besolar-request-time", timestamp.parse().unwrap());
+    headers.insert(
+        "x-besolar-request-signature",
+        key.sign(&prefix, b"").parse().unwrap(),
+    );
 }
 
 pub async fn sign_response(
@@ -85,9 +195,23 @@ pub async fn sign_response(
     };
     let method = request.method().to_string();
     let uri = request.uri().to_string();
-    let auth_request = request.uri().path().starts_with("/api/auth/");
+    let path = request.uri().path();
+    let auth_request = path.starts_with("/api/auth/")
+        || path == "/api/meters"
+        || path.starts_with("/api/meters/")
+        || path == "/api/bills"
+        || path.starts_with("/api/bills/")
+        || path.starts_with("/api/moj-elektro/");
+    let body_limit = if matches!(
+        path,
+        "/api/moj-elektro/file-preview" | "/api/moj-elektro/file-import"
+    ) {
+        crate::moj_elektro::file_import::MAX_FILE_SIZE
+    } else {
+        64 * 1024
+    };
     let (parts, body) = request.into_parts();
-    let body = match to_bytes(body, 64 * 1024).await {
+    let body = match to_bytes(body, body_limit).await {
         Ok(body) => body,
         Err(_) => return rejected(StatusCode::PAYLOAD_TOO_LARGE, "Zahteva je prevelika."),
     };
@@ -107,17 +231,18 @@ pub async fn sign_response(
             .get("x-besolar-request-signature")
             .and_then(|value| value.to_str().ok())
             .unwrap_or("");
+        let now = chrono::Utc::now().timestamp();
         let fresh = time
             .parse::<i64>()
             .ok()
-            .is_some_and(|time| chrono::Utc::now().timestamp().abs_diff(time) <= 30);
+            .is_some_and(|time| now.abs_diff(time) <= 30);
         let prefix =
             format!("besolar-request-v2\n{method}\n{uri}\n{nonce}\n{time}\n{request_digest}\n");
         if nonce.is_empty() || !fresh || !key.verify(&prefix, signature) {
-            return rejected(
-                StatusCode::UNAUTHORIZED,
-                "Prijavna zahteva ni pravilno podpisana.",
-            );
+            return rejected(StatusCode::UNAUTHORIZED, "Zahteva ni pravilno podpisana.");
+        }
+        if !replay_nonce(&nonce, now) {
+            return rejected(StatusCode::UNAUTHORIZED, "Zahteva je bila že uporabljena.");
         }
     }
     let response = next.run(Request::from_parts(parts, Body::from(body))).await;
@@ -266,6 +391,54 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
+    #[test]
+    fn replay_cache_rejects_reuse_expires_entries_and_stays_bounded() {
+        let mut cache = ReplayCache::default();
+        assert!(cache.accept("a", 100));
+        assert!(!cache.accept("a", 100));
+        assert!(!cache.accept("a", 159));
+        assert!(cache.accept("b", 159));
+        assert!(cache.accept("a", 160));
+        for index in 0..REPLAY_CAPACITY {
+            assert!(cache.accept(&format!("n{index}"), 1_000));
+        }
+        assert_eq!(cache.seen.len(), REPLAY_CAPACITY);
+        assert!(cache.accept("extra", 1_000));
+        assert_eq!(cache.seen.len(), REPLAY_CAPACITY);
+    }
+
+    #[tokio::test]
+    async fn replayed_signed_request_is_rejected_after_first_use() {
+        use axum::routing::post;
+        let key = SigningKey::from_hex(&"0b".repeat(32)).unwrap();
+        let app = Router::new()
+            .route("/api/auth/sign-out", post(|| async { "ok" }))
+            .layer(middleware::from_fn_with_state(key.clone(), sign_response));
+        let nonce = test_nonce();
+        let time = chrono::Utc::now().timestamp().to_string();
+        let digest = framed_digest([Some(b"".as_slice()), None, None, None, None]);
+        let prefix =
+            format!("besolar-request-v2\nPOST\n/api/auth/sign-out\n{nonce}\n{time}\n{digest}\n");
+        let signature = key.sign(&prefix, b"");
+        for expected in [StatusCode::OK, StatusCode::UNAUTHORIZED] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/auth/sign-out")
+                        .header("x-besolar-nonce", &nonce)
+                        .header("x-besolar-request-time", &time)
+                        .header("x-besolar-request-signature", &signature)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+    }
+
     #[tokio::test]
     async fn auth_requires_a_fresh_signature_bound_to_credentials_and_cookies() {
         use axum::routing::post;
@@ -281,38 +454,37 @@ mod tests {
             None,
             None,
         ]);
-        let nonce = "ab".repeat(16);
         let time = chrono::Utc::now().timestamp().to_string();
-        let prefix = format!(
-            "besolar-request-v2\nPOST\n/api/auth/sign-in/email\n{nonce}\n{time}\n{digest}\n"
-        );
-        let signature = key.sign(&prefix, b"");
-        for (body, cookie, signed, expected) in [
-            (
-                original.as_slice(),
-                "session=ABC",
-                signature.as_str(),
-                StatusCode::OK,
-            ),
+        for (body, cookie, valid_signature, expected) in [
+            (original.as_slice(), "session=ABC", true, StatusCode::OK),
             (
                 b"{}".as_slice(),
                 "session=ABC",
-                signature.as_str(),
+                true,
                 StatusCode::UNAUTHORIZED,
             ),
             (
                 original.as_slice(),
                 "session=OTHER",
-                signature.as_str(),
+                true,
                 StatusCode::UNAUTHORIZED,
             ),
             (
                 original.as_slice(),
                 "session=ABC",
-                "00",
+                false,
                 StatusCode::UNAUTHORIZED,
             ),
         ] {
+            let nonce = test_nonce();
+            let prefix = format!(
+                "besolar-request-v2\nPOST\n/api/auth/sign-in/email\n{nonce}\n{time}\n{digest}\n"
+            );
+            let signed = if valid_signature {
+                key.sign(&prefix, b"")
+            } else {
+                String::from("00")
+            };
             let response = app
                 .clone()
                 .oneshot(

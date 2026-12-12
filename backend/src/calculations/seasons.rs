@@ -1,7 +1,4 @@
-use super::{
-    energy::CalculationError,
-    periods::{self, PeriodError},
-};
+use super::periods::{self, PeriodError};
 use bigdecimal::{BigDecimal, RoundingMode};
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::Serialize;
@@ -93,26 +90,17 @@ pub fn windows(from: &str, to: &str) -> Result<Vec<SeasonWindow>, PeriodError> {
     }
     Ok(output)
 }
-pub fn daily_average(
-    value: Option<&str>,
-    complete: bool,
-    days: usize,
-) -> Result<Option<String>, CalculationError> {
+pub fn daily_average(value: Option<&BigDecimal>, complete: bool, days: usize) -> Option<String> {
     if !complete || days == 0 {
-        return Ok(None);
+        return None;
     }
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let value: BigDecimal = value
-        .parse()
-        .map_err(|_| CalculationError::IncompatibleSeries)?;
-    Ok(Some(
+    let value = value?;
+    Some(
         (value / BigDecimal::from(days as u64))
             .with_scale_round(12, RoundingMode::HalfEven)
             .normalized()
             .to_plain_string(),
-    ))
+    )
 }
 #[cfg(test)]
 mod tests {
@@ -152,18 +140,12 @@ mod tests {
     }
     #[test]
     fn daily_averages_use_selected_calendar_days_only_with_complete_coverage() {
-        assert_eq!(
-            daily_average(Some("1"), true, 3).unwrap().as_deref(),
-            Some("0.333333333333")
-        );
-        assert_eq!(
-            daily_average(Some("-3"), true, 2).unwrap().as_deref(),
-            Some("-1.5")
-        );
-        assert!(daily_average(Some("20"), false, 2).unwrap().is_none());
-        assert_eq!(
-            daily_average(Some("0"), true, 1).unwrap().as_deref(),
-            Some("0")
-        );
+        let average = |value: &str, complete, days| {
+            daily_average(Some(&value.parse().unwrap()), complete, days)
+        };
+        assert_eq!(average("1", true, 3).as_deref(), Some("0.333333333333"));
+        assert_eq!(average("-3", true, 2).as_deref(), Some("-1.5"));
+        assert!(average("20", false, 2).is_none());
+        assert_eq!(average("0", true, 1).as_deref(), Some("0"));
     }
 }

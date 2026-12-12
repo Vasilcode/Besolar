@@ -26,6 +26,9 @@
  --muted: var(--brand-pale);
  --muted-foreground: var(--brand-sage);
  --summary-background: #EDF2E5;
+ --attention-background: #FFF2DA;
+ --attention-hover: #F7E5C3;
+ --attention-ink: #79500D;
  --accent: var(--brand-lime);
  --accent-foreground: var(--brand-forest);
  --destructive: var(--brand-forest);
@@ -93,6 +96,9 @@
  --muted: #1C2E24;
  --muted-foreground: #B8C6AE;
  --summary-background: #24382B;
+ --attention-background: #3B2E1C;
+ --attention-hover: #4B3921;
+ --attention-ink: #F5CF89;
  --accent: var(--brand-lime);
  --accent-foreground: var(--brand-forest);
  --destructive: var(--brand-pale);

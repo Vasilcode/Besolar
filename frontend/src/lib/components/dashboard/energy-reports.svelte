@@ -1,4 +1,5 @@
 <script lang="ts">
+ import { Check, Download } from '@lucide/svelte';
  import DetailDialog from '#lib/components/ui/detail-dialog.svelte';
  import {tick,untrack} from 'svelte';
  import {ApiError,prepareEnergyReport,getMeters,exportEnergyReport,exportIntervalCsv,type ReportFormat} from '#lib/api/client.js';
@@ -23,7 +24,8 @@
  let financeEligible=$derived(pro&&financeInput?.from===first&&financeInput.to===last&&financeInput.pricesConfirmed);
  function preparation():ReportPreparation{return {from:first,to:last,grouping,profile:pro?'pro':'lite',analysisFrom:analysisRange.from,analysisTo:analysisRange.to,detailDate,thresholdKw:threshold.trim().replace(',','.'),startHour,endHour,comparisonFrom:pro&&withComparison?previousFirst:null,comparisonTo:pro&&withComparison?previousLast:null,finance:financeEligible&&useFinance?financeInput:null,seasonComparison:pro&&compareSeason?{kind:seasonKind,currentYear:seasonYear,previousYear:seasonPreviousYear}:null};}
  let dirty=$derived(r&&saved!==JSON.stringify(preparation()));
- let canDownload = $derived(Boolean(snapshot) && !loading && !dirty && !exporting && !expired);
+ let downloadsReady = $derived(Boolean(snapshot) && !loading && !dirty && !expired);
+ let canDownload = $derived(downloadsReady && !exporting);
  const timestamp=localDateTime;
  function resetReport() {
   requestController?.abort();
@@ -78,10 +80,51 @@
  }
 </script>
 <div class="energy-reports">
+ <div class="report-stage">
+  <form id={`${uid}-prepare`} class="report-settings" onsubmit={e=>{e.preventDefault();void load();}}>
+   <label>Začetni datum<input type="date" min="1000-01-01" max="9999-12-30" required bind:value={first} /></label>
+   <label>Končni datum (vključno)<input type="date" min={first||'1000-01-01'} max="9999-12-30" required bind:value={last} /></label>
+   <label><span id={`${uid}-group`}>Razčlenitev poročila</span><select aria-labelledby={`${uid}-group`} bind:value={grouping}><option value="month">Po mesecih</option><option value="year">Po letih</option></select></label>
+   <Button type="submit" variant={downloadsReady ? 'outline' : 'default'} disabled={loading}>
+    {loading ? 'Pripravljam poročilo …' : 'Pripravi poročilo'}
+   </Button>
+  </form>
+
+  <div aria-live="polite">
+   {#if loading}
+    <div class="stage-status">
+     <p>Pri daljšem obdobju lahko priprava traja do dve minuti.</p>
+     <Button variant="outline" onclick={() => {requestController?.abort();loading=false;error='Priprava poročila je preklicana.';}}>Prekliči pripravo</Button>
+    </div>
+   {:else if error}
+    <div class="stage-status">
+     <p role="alert">{error}</p>
+     <Button variant="outline" onclick={() => void load()}>Poskusi znova</Button>
+    </div>
+   {:else if dirty}
+    <p class="stage-status">Nastavitve ste spremenili. Za pregled in prenos poročila z novimi nastavitvami izberite »Pripravi poročilo«.</p>
+   {:else if downloadsReady}
+    <p class="ready-status"><Check size={18} aria-hidden="true" /> Poročilo je pripravljeno.</p>
+   {/if}
+  </div>
+
+  {#if downloadsReady}
+   <div class="downloads report-downloads" role="group" aria-label="Prenos poročila" aria-busy={exporting}>
+    <Button disabled={!canDownload} onclick={() => void download(snapshot, 'pdf')}><Download size={18} aria-hidden="true" /> Prenesi PDF</Button>
+    <Button variant="outline" disabled={!canDownload} onclick={() => void download(snapshot, 'xlsx')}>Prenesi Excel</Button>
+    <Button variant="outline" disabled={!canDownload} onclick={() => void download(snapshot, 'csv')}>Prenesi podatke CSV</Button>
+   </div>
+  {/if}
+  <div class="download-state" aria-live="polite">
+   {#if downloadStatus && (!dirty || exporting)}<p>{downloadStatus}</p>{/if}
+   {#if downloadError}<p role="alert">{downloadError}</p>{/if}
+   {#if expired}<Button variant="outline" onclick={() => void load()}>Pripravi poročilo znova</Button>{/if}
+   {#if exporting}<Button variant="outline" onclick={cancel}>Prekliči prenos</Button>{/if}
+  </div>
+ </div>
  {#if pro && !financeEligible}
   <p class="notice">Za finančni izračun v razdelku Finance potrdite cenik in način obračuna za isto obdobje, nato znova pripravite poročilo. Dokler cena ni znana, je ne moremo upoštevati kot nič.</p>
  {/if}
- <form id={`${uid}-prepare`} class="report-settings" onsubmit={e=>{e.preventDefault();void load();}}><label>Začetni datum<input type="date" min="1000-01-01" max="9999-12-30" required bind:value={first}/></label><label>Končni datum (vključno)<input type="date" min={first||'1000-01-01'} max="9999-12-30" required bind:value={last}/></label><label><span id={`${uid}-group`}>Razčlenitev poročila</span><select aria-labelledby={`${uid}-group`} bind:value={grouping}><option value="month">Po mesecih</option><option value="year">Po letih</option></select></label><Button type="submit" disabled={loading}>Pripravi poročilo</Button></form>
  <p class="hint">Poročilo {pro?'Elektrarna Pro':'Elektrarna Lite'} vsebuje ugotovitve, grafe in tabele iz izbranega pogleda. Zajema lahko največ 1096 dni.</p>
  <DetailDialog class="report-options" title="Nastavitve vsebine poročila" bind:open={optionsOpen}>
   <div oninvalidcapture={showInvalidOption}>
@@ -98,17 +141,6 @@
   {/if}
   </div>
  </DetailDialog>
- {#if dirty}<p class="notice">Nastavitve ste spremenili. Za pregled in prenos poročila z novimi nastavitvami izberite »Pripravi poročilo«.</p>{/if}
- <div aria-live="polite">{#if loading}<p class="notice">Pripravljam poročilo in njegove analize. Pri daljšem obdobju lahko priprava traja do dve minuti.</p><Button variant="outline" onclick={()=>{requestController?.abort();loading=false;error='Priprava poročila je preklicana.';}}>Prekliči pripravo</Button>{:else if error}<div class="notice" role="alert"><p>{error}</p><Button variant="outline" onclick={()=>void load()}>Poskusi znova</Button></div>{/if}</div>
- {#if !snapshot && !loading && !error}
-  <p class="hint">Pred prenosom izberite »Pripravi poročilo«.</p>
- {/if}
- <div class="downloads" role="group" aria-label="Prenos poročila" aria-busy={loading}>
-  <Button disabled={!canDownload} onclick={() => void download(snapshot, 'pdf')}>Prenesi PDF</Button>
-  <Button variant="outline" disabled={!canDownload} onclick={() => void download(snapshot, 'xlsx')}>Prenesi Excel</Button>
-  <Button variant="outline" disabled={!canDownload} onclick={() => void download(snapshot, 'csv')}>Prenesi podatke CSV</Button>
- </div>
-  <div class="download-state" aria-live="polite">{#if downloadStatus}<p>{downloadStatus}</p>{/if}{#if downloadError}<p role="alert">{downloadError}</p>{#if expired}<Button variant="outline" onclick={()=>void load()}>Pripravi poročilo znova</Button>{/if}{/if}{#if exporting}<Button variant="outline" onclick={cancel}>Prekliči prenos</Button>{/if}</div>
  {#if r&&snapshot}
   <div class="report-heading"><h3>{r.meter.name}</h3><p>{calendarLabel(r.from)}–{calendarLabel(r.to)}</p><p class="hint">Pripravljeno {timestamp(r.generatedAtUtc)}. Poročilo lahko prenesete v 30 minutah po pripravi.</p></div>
   {#if r.edition}<DetailDialog class="report-contents" title="Vsebina poročila {r.edition.profile==='pro'?'Pro':'Lite'}"><p class="hint">Podrobne analize {r.edition.analysisFrom}–{r.edition.analysisTo}. Urni pogled: {r.edition.detailDate}.</p><ul>{#each r.edition.sections as section}<li><span>{section.title}</span><small>{countLabel(section.charts, 'chart')} · {countLabel(section.tables, 'table')}</small></li>{/each}</ul></DetailDialog>{/if}
@@ -124,5 +156,33 @@
  {/if}
 </div>
 <style>
- .energy-reports{min-width:0}:global(.report-options),:global(.report-contents){margin:24px 0}.option-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}.report-check{display:flex;align-items:start;gap:12px;line-height:1.75;margin:20px 0}.report-check input{width:20px;height:20px;min-height:20px;margin-top:4px;flex-shrink:0}:global(.report-contents) ul{list-style:none;padding:0;display:grid;gap:12px;margin:20px 0}:global(.report-contents) li{display:flex;justify-content:space-between;gap:16px;font-size:16px;line-height:1.7}:global(.report-contents) small{color:var(--muted-foreground);white-space:nowrap}form,.downloads{display:flex;gap:14px;align-items:end;flex-wrap:wrap;margin:20px 0}label{display:grid;gap:8px;font-size:16px;min-width:0}input,select{min-height:48px;max-width:100%;min-width:0;padding:10px 12px;font:inherit;color:var(--foreground);background:var(--background);border:1px solid var(--field-border);border-radius:3px}form :global(button),.downloads :global(button){min-height:48px;white-space:normal;height:auto}.hint{font-size:16px;line-height:1.8;color:var(--muted-foreground);margin:16px 0}.notice{font-size:16px;line-height:1.8;padding:16px 20px;margin:20px 0;background:var(--secondary);border-left:3px solid var(--text-accent)}.notice p{margin-bottom:16px}.report-heading{margin:32px 0}.report-heading h3,h3{font-size:22px;font-weight:550;line-height:1.5;margin:28px 0 16px}.report-heading p{font-size:16px;line-height:1.8}.report-summary{display:grid;gap:24px;max-width:850px;margin:28px 0}.report-summary>div{display:flex;justify-content:space-between;gap:24px;font-size:18px;line-height:1.7}.report-summary dt{color:var(--muted-foreground)}.report-summary dd{text-align:right;font-size:26px;font-variant-numeric:tabular-nums}.report-summary small{display:block;color:var(--muted-foreground);font-size:14px}.balance{font-size:18px;line-height:1.8;margin:24px 0}.scroll{max-width:100%;overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:16px;font-variant-numeric:tabular-nums}th,td{text-align:right;white-space:nowrap;padding:14px 12px;border-bottom:1px solid var(--border)}th{font-weight:500;color:var(--muted-foreground)}th:first-child{text-align:left}th small,td small{display:block;font-size:14px;color:var(--muted-foreground);font-weight:400}:global(.report-details),:global(.meter-comparison),:global(.interval-export){margin:28px 0}.download-state p{font-size:16px;line-height:1.8;margin:14px 0;overflow-wrap:anywhere}.download-state [role=alert]{padding:16px;background:var(--secondary)}@media(max-width:600px){.option-grid{grid-template-columns:minmax(0,1fr)}:global(.report-contents) li{display:grid;gap:4px}form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}form :global(button),form label:last-of-type{grid-column:1/-1}.report-summary>div{display:grid;gap:6px}.report-summary dd{text-align:left}.downloads{gap:12px}.downloads :global(button){flex:1 1 160px}input,select{width:100%}}@media(max-width:380px){form{grid-template-columns:minmax(0,1fr)}}
+ .report-stage {
+  margin-block: 12px 20px;
+  padding: clamp(14px, 2.5vw, 22px);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--summary-background);
+ }
+ .report-stage .report-settings { margin: 0; }
+ .stage-status {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 1.65;
+ }
+ .ready-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+ }
+ .ready-status :global(svg) { color: var(--text-accent); }
+ .downloads.report-downloads { margin: 12px 0 0; }
+ .energy-reports{min-width:0}:global(.report-options),:global(.report-contents){margin:24px 0}.option-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}.report-check{display:flex;align-items:start;gap:12px;line-height:1.75;margin:20px 0}.report-check input{width:20px;height:20px;min-height:20px;margin-top:4px;flex-shrink:0}:global(.report-contents) ul{list-style:none;padding:0;display:grid;gap:12px;margin:20px 0}:global(.report-contents) li{display:flex;justify-content:space-between;gap:16px;font-size:16px;line-height:1.7}:global(.report-contents) small{color:var(--muted-foreground);white-space:nowrap}form,.downloads{display:flex;gap:14px;align-items:end;flex-wrap:wrap;margin:20px 0}label{display:grid;gap:8px;font-size:16px;min-width:0}input,select{min-height:48px;max-width:100%;min-width:0;padding:10px 12px;font:inherit;color:var(--foreground);background:var(--background);border:1px solid var(--field-border);border-radius:3px}form :global(button),.downloads :global(button){min-height:48px;white-space:normal;height:auto}.hint{font-size:16px;line-height:1.8;color:var(--muted-foreground);margin:16px 0}.notice{font-size:16px;line-height:1.8;padding:16px 20px;margin:20px 0;background:var(--secondary);border-left:3px solid var(--text-accent)}.report-heading{margin:32px 0}.report-heading h3,h3{font-size:22px;font-weight:550;line-height:1.5;margin:28px 0 16px}.report-heading p{font-size:16px;line-height:1.8}.report-summary{display:grid;gap:24px;max-width:850px;margin:28px 0}.report-summary>div{display:flex;justify-content:space-between;gap:24px;font-size:18px;line-height:1.7}.report-summary dt{color:var(--muted-foreground)}.report-summary dd{text-align:right;font-size:26px;font-variant-numeric:tabular-nums}.report-summary small{display:block;color:var(--muted-foreground);font-size:14px}.balance{font-size:18px;line-height:1.8;margin:24px 0}.scroll{max-width:100%;overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:16px;font-variant-numeric:tabular-nums}th,td{text-align:right;white-space:nowrap;padding:14px 12px;border-bottom:1px solid var(--border)}th{font-weight:500;color:var(--muted-foreground)}th:first-child{text-align:left}th small,td small{display:block;font-size:14px;color:var(--muted-foreground);font-weight:400}:global(.report-details),:global(.meter-comparison),:global(.interval-export){margin:28px 0}.download-state p{font-size:16px;line-height:1.8;margin:14px 0;overflow-wrap:anywhere}.download-state [role=alert]{padding:16px;background:var(--secondary)}@media(max-width:600px){.option-grid{grid-template-columns:minmax(0,1fr)}:global(.report-contents) li{display:grid;gap:4px}form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}form :global(button),form label:last-of-type{grid-column:1/-1}.report-summary>div{display:grid;gap:6px}.report-summary dd{text-align:left}.downloads{gap:12px}.downloads :global(button){flex:1 1 160px}input,select{width:100%}}@media(max-width:380px){form{grid-template-columns:minmax(0,1fr)}}
 </style>

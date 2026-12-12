@@ -1,4 +1,5 @@
 use super::{
+    access::MeasurementRevision,
     measurements::{
         EXPORT_ENERGY, IMPORT_ENERGY, IMPORT_POWER, has_quality_flags, parse_meter_id,
         series_metadata,
@@ -7,8 +8,9 @@ use super::{
 };
 use axum::{
     Json,
-    extract::{Path, Query, State, rejection::QueryRejection},
+    extract::{Extension, Path, Query, State, rejection::QueryRejection},
     http::StatusCode,
+    response::Response,
 };
 use backend::calculations::{
     self,
@@ -27,6 +29,8 @@ use sqlx::{
     Connection, Executor, FromRow, MySql, MySqlConnection, MySqlPool,
     types::{BigDecimal, Json as SqlJson},
 };
+
+use crate::infrastructure::analytics_cache::AnalyticsCache;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
 const CODES: [&str; 3] = [IMPORT_ENERGY, EXPORT_ENERGY, IMPORT_POWER];
@@ -69,9 +73,11 @@ pub struct NightResponse {
 
 pub async fn night(
     State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
     Path(raw): Path<String>,
     query: Result<Query<NightQuery>, QueryRejection>,
-) -> Result<Json<NightResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = parse_meter_id(&raw)?;
     let Query(q) = query.map_err(|_| {
         error(
@@ -79,6 +85,19 @@ pub async fn night(
             "Navedite from, to in veljavni uri startHour ter endHour.",
         )
     })?;
+    let key = format!("night:{}:{}:{}:{}", q.from, q.to, q.start_hour, q.end_hour);
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            read_night(&pool, id, q).await
+        })
+        .await
+}
+
+pub(crate) async fn read_night(
+    pool: &MySqlPool,
+    id: u32,
+    q: NightQuery,
+) -> Result<Json<NightResponse>, ApiError> {
     let period = periods::date_range(&q.from, &q.to).map_err(period_error)?;
     let mut accumulator =
         calculations::night::NightAccumulator::new(&period, q.start_hour, q.end_hour).map_err(
@@ -89,9 +108,9 @@ pub async fn night(
                 )
             },
         )?;
-    let meter = meter(&pool, id).await?;
+    let meter = meter(pool, id).await?;
     let mut rows = sqlx::query_as::<_, Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?) ORDER BY cas_utc,id")
-        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(&pool);
+        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(pool);
     while let Some(row) = rows.try_next().await.map_err(|_| {
         error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -349,18 +368,26 @@ impl BucketState {
             calculators: std::array::from_fn(|i| SeriesCalculator::new(w, kind(i))),
         })
     }
-    fn emit(
+    fn accumulate(
         &self,
-        bucket: &periods::Bucket,
         rollups: &mut [SeriesRollup; 3],
         balance: &mut BalanceRollup,
-    ) -> Result<AnalyticsBucket, ApiError> {
+    ) -> Result<(), ApiError> {
         for (total, part) in rollups.iter_mut().zip(&self.calculators) {
             total.push(part).map_err(|_| calculation_error())?;
         }
         balance
             .push(&self.calculators[0], &self.calculators[1])
             .map_err(|_| calculation_error())?;
+        Ok(())
+    }
+    fn emit(
+        &self,
+        bucket: &periods::Bucket,
+        rollups: &mut [SeriesRollup; 3],
+        balance: &mut BalanceRollup,
+    ) -> Result<AnalyticsBucket, ApiError> {
+        self.accumulate(rollups, balance)?;
         let net = energy_balance(&self.calculators[0], &self.calculators[1])
             .map_err(|_| calculation_error())?;
         Ok(AnalyticsBucket {
@@ -395,16 +422,54 @@ pub async fn analytics(
     query: Result<Query<AnalyticsQuery>, QueryRejection>,
 ) -> Result<Json<AnalyticsResponse>, ApiError> {
     let id = parse_meter_id(&raw)?;
-    let Query(query) = query.map_err(|_| {
+    let query = parse_analytics_query(query)?;
+    let period = periods::date_range(&query.from, &query.to).map_err(period_error)?;
+    analytics_for_period(&pool, id, query, period).await
+}
+
+pub async fn cached_analytics(
+    State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
+    Path(raw): Path<String>,
+    query: Result<Query<AnalyticsQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let id = parse_meter_id(&raw)?;
+    let query = parse_analytics_query(query)?;
+    let period = periods::date_range(&query.from, &query.to).map_err(period_error)?;
+    let key = format!("period:{:?}:{}:{}", query.resolution, query.from, query.to);
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            analytics_for_period(&pool, id, query, period).await
+        })
+        .await
+}
+
+fn parse_analytics_query(
+    query: Result<Query<AnalyticsQuery>, QueryRejection>,
+) -> Result<AnalyticsQuery, ApiError> {
+    query.map(|Query(query)| query).map_err(|_| {
         error(
             StatusCode::BAD_REQUEST,
             "Navedite datuma from in to ter za resolution izberite hour, day ali month.",
         )
-    })?;
-    let period = periods::date_range(&query.from, &query.to).map_err(period_error)?;
+    })
+}
+
+async fn analytics_for_period(
+    pool: &MySqlPool,
+    id: u32,
+    query: AnalyticsQuery,
+    period: Period,
+) -> Result<Json<AnalyticsResponse>, ApiError> {
     let parts = periods::buckets(&period, query.resolution).map_err(period_error)?;
     let mut connection = pool.acquire().await.map_err(|_| calculation_error())?;
     read_analytics(&mut connection, id, query, period, parts).await
+}
+
+struct AnalyticsComputation {
+    summary: AnalyticsSummary,
+    buckets: Vec<AnalyticsBucket>,
 }
 
 async fn read_analytics(
@@ -415,10 +480,35 @@ async fn read_analytics(
     parts: Vec<periods::Bucket>,
 ) -> Result<Json<AnalyticsResponse>, ApiError> {
     let meter = meter(&mut *connection, id).await?;
-    let w = window(&period)?;
+    let start_utc = iso(period.start);
+    let end_utc = iso(period.end);
+    let computation = scan_analytics(connection, id, &period, &parts, true).await?;
+    Ok(Json(AnalyticsResponse {
+        meter,
+        from: query.from,
+        to: query.to,
+        timezone: "Europe/Ljubljana",
+        interval_minutes: 15,
+        timestamp_meaning: "intervalEnd",
+        resolution: query.resolution,
+        start_utc,
+        end_utc,
+        summary: computation.summary,
+        buckets: computation.buckets,
+    }))
+}
+
+async fn scan_analytics(
+    connection: &mut MySqlConnection,
+    id: u32,
+    period: &Period,
+    parts: &[periods::Bucket],
+    collect_buckets: bool,
+) -> Result<AnalyticsComputation, ApiError> {
+    let w = window(period)?;
     let mut totals: [SeriesRollup; 3] = std::array::from_fn(|i| SeriesRollup::new(w, kind(i)));
     let mut balance = BalanceRollup::new(w);
-    let mut output = Vec::with_capacity(parts.len());
+    let mut output = Vec::with_capacity(if collect_buckets { parts.len() } else { 0 });
     let mut index = 0;
     let mut state = BucketState::new(&parts[0].period)?;
     let mut rows=sqlx::query_as::<_,Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?,?) ORDER BY cas_utc,id")
@@ -431,7 +521,14 @@ async fn read_analytics(
     })? {
         let end = row.cas_utc.and_utc().timestamp();
         while index + 1 < parts.len() && end > parts[index].period.end.timestamp() {
-            output.push(state.emit(&parts[index], &mut totals, &mut balance)?);
+            push_bucket(
+                &state,
+                &parts[index],
+                &mut totals,
+                &mut balance,
+                &mut output,
+                collect_buckets,
+            )?;
             index += 1;
             state = BucketState::new(&parts[index].period)?;
         }
@@ -444,7 +541,14 @@ async fn read_analytics(
         }
     }
     loop {
-        output.push(state.emit(&parts[index], &mut totals, &mut balance)?);
+        push_bucket(
+            &state,
+            &parts[index],
+            &mut totals,
+            &mut balance,
+            &mut output,
+            collect_buckets,
+        )?;
         index += 1;
         if index == parts.len() {
             break;
@@ -458,22 +562,35 @@ async fn read_analytics(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| calculation_error())?;
     let net = balance.finish().map_err(|_| calculation_error())?;
-    Ok(Json(AnalyticsResponse {
-        meter,
-        from: query.from,
-        to: query.to,
-        timezone: "Europe/Ljubljana",
-        interval_minutes: 15,
-        timestamp_meaning: "intervalEnd",
-        resolution: query.resolution,
-        start_utc: iso(period.start),
-        end_utc: iso(period.end),
+    Ok(AnalyticsComputation {
         summary: AnalyticsSummary {
             series,
             energy_balance: net,
         },
         buckets: output,
-    }))
+    })
+}
+
+fn push_bucket(
+    state: &BucketState,
+    bucket: &periods::Bucket,
+    totals: &mut [SeriesRollup; 3],
+    balance: &mut BalanceRollup,
+    output: &mut Vec<AnalyticsBucket>,
+    collect: bool,
+) -> Result<(), ApiError> {
+    if collect {
+        output.push(state.emit(bucket, totals, balance)?);
+    } else {
+        state.accumulate(totals, balance)?;
+    }
+    Ok(())
+}
+
+struct MonthlyAnalytics {
+    start_utc: String,
+    end_utc: String,
+    summary: AnalyticsSummary,
 }
 
 async fn monthly_analytics(
@@ -481,22 +598,16 @@ async fn monthly_analytics(
     id: u32,
     from: String,
     to: String,
-) -> Result<Json<AnalyticsResponse>, ApiError> {
+) -> Result<MonthlyAnalytics, ApiError> {
     let period = periods::date_range(&from, &to).map_err(period_error)?;
     let resolution = Resolution::Month;
     let parts = periods::buckets(&period, resolution).map_err(period_error)?;
-    read_analytics(
-        connection,
-        id,
-        AnalyticsQuery {
-            from,
-            to,
-            resolution,
-        },
-        period,
-        parts,
-    )
-    .await
+    let computation = scan_analytics(connection, id, &period, &parts, false).await?;
+    Ok(MonthlyAnalytics {
+        start_utc: iso(period.start),
+        end_utc: iso(period.end),
+        summary: computation.summary,
+    })
 }
 
 #[derive(Deserialize)]
@@ -534,6 +645,16 @@ fn comparison_metrics(
     current: &AnalyticsSummary,
     previous: &AnalyticsSummary,
 ) -> Result<Vec<ComparisonMetric>, ApiError> {
+    fn exact<'a>(summary: &'a AnalyticsSummary, key: &str) -> Option<&'a BigDecimal> {
+        if key == "netImport" {
+            summary.energy_balance.available.exact_net_import_kwh()
+        } else {
+            summary.series[usize::from(key == "exportEnergy")]
+                .analysis
+                .available
+                .exact_energy_kwh()
+        }
+    }
     let mut metrics = Vec::new();
     for key in [
         "importEnergy",
@@ -572,12 +693,17 @@ fn comparison_metrics(
                 &previous.series[0].analysis,
             )
             .map_err(|_| calculation_error())?
-        } else {
+        } else if key == "maximumPower" {
             match (&now, &before) {
                 (Some(a), Some(b)) => Some(calculations::energy::compare_values(
                     &a.parse::<BigDecimal>().map_err(|_| calculation_error())?,
                     &b.parse::<BigDecimal>().map_err(|_| calculation_error())?,
                 )),
+                _ => None,
+            }
+        } else {
+            match (exact(current, key), exact(previous, key)) {
+                (Some(a), Some(b)) => Some(calculations::energy::compare_values(a, b)),
                 _ => None,
             }
         };
@@ -596,9 +722,11 @@ fn comparison_metrics(
 }
 pub async fn comparison(
     State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
     Path(raw): Path<String>,
     query: Result<Query<ComparisonQuery>, QueryRejection>,
-) -> Result<Json<ComparisonResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = parse_meter_id(&raw)?;
     let Query(q) = query.map_err(|_| {
         error(
@@ -606,10 +734,20 @@ pub async fn comparison(
             "Navedite from, to, previousFrom in previousTo.",
         )
     })?;
-    in_measurement_snapshot(&pool, async |connection| {
-        read_comparison(connection, id, q).await
-    })
-    .await
+    periods::date_range(&q.from, &q.to).map_err(period_error)?;
+    periods::date_range(&q.previous_from, &q.previous_to).map_err(period_error)?;
+    let key = format!(
+        "comparison:{}:{}:{}:{}",
+        q.from, q.to, q.previous_from, q.previous_to
+    );
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            in_measurement_snapshot(&pool, async |connection| {
+                read_comparison(connection, id, q).await
+            })
+            .await
+        })
+        .await
 }
 
 pub(crate) async fn read_comparison(
@@ -620,8 +758,8 @@ pub(crate) async fn read_comparison(
     let a = periods::date_range(&q.from, &q.to).map_err(period_error)?;
     let b = periods::date_range(&q.previous_from, &q.previous_to).map_err(period_error)?;
     let same_duration = a.end - a.start == b.end - b.start;
-    let Json(current) = monthly_analytics(connection, id, q.from.clone(), q.to.clone()).await?;
-    let Json(previous) = monthly_analytics(
+    let current = monthly_analytics(connection, id, q.from.clone(), q.to.clone()).await?;
+    let previous = monthly_analytics(
         connection,
         id,
         q.previous_from.clone(),
@@ -718,6 +856,10 @@ mod comparison_tests {
         let change = power.change.as_ref().unwrap();
         assert_eq!(change.difference, "1.333333333333");
         assert_eq!(change.percent_change.as_deref(), Some("100"));
+        let maximum = &metrics[4];
+        assert_eq!(maximum.current.as_deref(), Some("8"));
+        assert_eq!(maximum.previous.as_deref(), Some("4"));
+        assert_eq!(maximum.change.as_ref().unwrap().difference, "4");
 
         let small = summary(Some("0.00000000000000000001"), Some("0"), false);
         let larger = summary(Some("0.00000000000000000002"), Some("0"), false);
@@ -834,22 +976,37 @@ pub struct ProfileResponse {
 }
 pub async fn profile(
     State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
     Path(raw): Path<String>,
     query: Result<Query<ProfileQuery>, QueryRejection>,
-) -> Result<Json<ProfileResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = parse_meter_id(&raw)?;
     let Query(q) = query.map_err(|_| error(StatusCode::BAD_REQUEST, "Navedite from in to."))?;
+    let key = format!("profile:{}:{}", q.from, q.to);
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            read_profile(&pool, id, q).await
+        })
+        .await
+}
+
+pub(crate) async fn read_profile(
+    pool: &MySqlPool,
+    id: u32,
+    q: ProfileQuery,
+) -> Result<Json<ProfileResponse>, ApiError> {
     let period = periods::date_range(&q.from, &q.to).map_err(period_error)?;
-    let meter = meter(&pool, id).await?;
     let mut profile =
         calculations::profile::ProfileAccumulator::new(&period).map_err(|_| calculation_error())?;
+    let meter = meter(pool, id).await?;
     let mut start = period.start;
     let mut state = BucketState::new(&Period {
         start,
         end: start + Duration::hours(1),
     })?;
     let mut rows=sqlx::query_as::<_,Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?) ORDER BY cas_utc,id")
-        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(&pool);
+        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(pool);
     while let Some(row) = rows.try_next().await.map_err(|_| {
         error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -939,9 +1096,11 @@ pub struct DurationResponse {
 }
 pub async fn duration_curve(
     State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
     Path(raw): Path<String>,
     query: Result<Query<DurationQuery>, QueryRejection>,
-) -> Result<Json<DurationResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = parse_meter_id(&raw)?;
     let Query(q) = query.map_err(|_| {
         error(
@@ -949,14 +1108,29 @@ pub async fn duration_curve(
             "Navedite from, to in veljaven thresholdKw.",
         )
     })?;
+    let threshold = parse_threshold(&q.threshold_kw)?;
+    let threshold_key = threshold.normalized().to_plain_string();
+    let key = format!("duration:{}:{}:{threshold_key}", q.from, q.to);
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            read_duration(&pool, id, q).await
+        })
+        .await
+}
+
+pub(crate) async fn read_duration(
+    pool: &MySqlPool,
+    id: u32,
+    q: DurationQuery,
+) -> Result<Json<DurationResponse>, ApiError> {
     let period = periods::date_range(&q.from, &q.to).map_err(period_error)?;
     let threshold = parse_threshold(&q.threshold_kw)?;
-    let meter = meter(&pool, id).await?;
+    let meter = meter(pool, id).await?;
     let w = window(&period)?;
     let mut totals = [
         calculations::duration::DurationAccumulator::new(w, threshold.clone())
             .map_err(|_| calculation_error())?,
-        calculations::duration::DurationAccumulator::new(w, threshold.clone())
+        calculations::duration::DurationAccumulator::new(w, threshold)
             .map_err(|_| calculation_error())?,
     ];
     let mut start = period.start;
@@ -965,7 +1139,7 @@ pub async fn duration_curve(
         end: start + Duration::hours(1),
     })?;
     let mut rows=sqlx::query_as::<_,Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?) ORDER BY cas_utc,id")
-  .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(&pool);
+        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).fetch(pool);
     while let Some(row) = rows.try_next().await.map_err(|_| {
         error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1056,15 +1230,23 @@ pub struct SeasonsResponse {
 }
 pub async fn seasons(
     State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
     Path(raw): Path<String>,
     query: Result<Query<ProfileQuery>, QueryRejection>,
-) -> Result<Json<SeasonsResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = parse_meter_id(&raw)?;
     let Query(q) = query.map_err(|_| error(StatusCode::BAD_REQUEST, "Navedite from in to."))?;
-    in_measurement_snapshot(&pool, async |connection| {
-        read_seasons(connection, id, q).await
-    })
-    .await
+    periods::date_range(&q.from, &q.to).map_err(period_error)?;
+    let key = format!("seasons:{}:{}", q.from, q.to);
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            in_measurement_snapshot(&pool, async |connection| {
+                read_seasons(connection, id, q).await
+            })
+            .await
+        })
+        .await
 }
 
 pub(crate) async fn read_seasons(
@@ -1076,23 +1258,19 @@ pub(crate) async fn read_seasons(
     let meter = meter(&mut *connection, id).await?;
     let mut seasons = Vec::with_capacity(windows.len());
     for w in windows {
-        let Json(a) = monthly_analytics(connection, id, w.from.clone(), w.to.clone()).await?;
+        let a = monthly_analytics(connection, id, w.from.clone(), w.to.clone()).await?;
         let import = &a.summary.series[0].analysis;
         let export = &a.summary.series[1].analysis;
         let balance = &a.summary.energy_balance;
         let import_complete = import.coverage.status == "complete";
         let export_complete = export.coverage.status == "complete";
-        let avg = |value: Option<&str>, complete| {
+        let avg = |value: Option<&BigDecimal>, complete| {
             calculations::seasons::daily_average(value, complete, w.selected_days)
-                .map_err(|_| calculation_error())
         };
         let daily_average = SeasonalAverages {
-            import_kwh: avg(import.available.energy_kwh.as_deref(), import_complete)?,
-            export_kwh: avg(export.available.energy_kwh.as_deref(), export_complete)?,
-            net_import_kwh: avg(
-                balance.available.net_import_kwh.as_deref(),
-                balance.complete,
-            )?,
+            import_kwh: avg(import.available.exact_energy_kwh(), import_complete),
+            export_kwh: avg(export.available.exact_energy_kwh(), export_complete),
+            net_import_kwh: avg(balance.available.exact_net_import_kwh(), balance.complete),
         };
         let complete =
             !w.calendar_partial && import_complete && export_complete && balance.complete;
@@ -1155,9 +1333,11 @@ pub struct FinanceResponse {
 }
 pub async fn finance(
     State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
     Path(raw): Path<String>,
     payload: Result<Json<FinanceInput>, axum::extract::rejection::JsonRejection>,
-) -> Result<Json<FinanceResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = parse_meter_id(&raw)?;
     let Json(q) = payload.map_err(|_| {
         error(
@@ -1165,8 +1345,8 @@ pub async fn finance(
             "Navedite veljaven model, obdobje, obe decimalni ceni brez DDV in potrditev enotnih cen.",
         )
     })?;
-    let _ = (q.model, q.price_basis);
-    periods::date_range(&q.from, &q.to).map_err(period_error)?;
+    let _ = (&q.model, &q.price_basis);
+    let period = periods::date_range(&q.from, &q.to).map_err(period_error)?;
     if !q.flat_prices_confirmed {
         return Err(error(
             StatusCode::BAD_REQUEST,
@@ -1175,44 +1355,49 @@ pub async fn finance(
     }
     let import_price=calculations::finance::parse_price(&q.import_price_eur_kwh).map_err(|_|error(StatusCode::BAD_REQUEST,"Cena odjema mora biti nenegativna, z največ šestimi celimi in šestimi decimalnimi mesti."))?;
     let export_price=calculations::finance::parse_price(&q.export_price_eur_kwh).map_err(|_|error(StatusCode::BAD_REQUEST,"Cena oddaje mora biti nenegativna, z največ šestimi celimi in šestimi decimalnimi mesti."))?;
-    let Json(a) = analytics(
-        State(pool),
-        Path(id.to_string()),
-        Ok(Query(AnalyticsQuery {
-            from: q.from,
-            to: q.to,
-            resolution: Resolution::Month,
-        })),
-    )
-    .await?;
-    let import = &a.summary.series[0].analysis;
-    let export = &a.summary.series[1].analysis;
-    let complete = import.coverage.status == "complete"
-        && export.coverage.status == "complete"
-        && a.summary.energy_balance.complete;
-    let valuation = calculations::finance::value_energy(
-        import.available.energy_kwh.as_deref(),
-        export.available.energy_kwh.as_deref(),
-        complete,
-        &import_price,
-        &export_price,
-    )
-    .map_err(|_| calculation_error())?;
-    Ok(Json(FinanceResponse {
-        meter: a.meter,
-        from: a.from,
-        to: a.to,
-        start_utc: a.start_utc,
-        end_utc: a.end_utc,
-        timezone: "Europe/Ljubljana",
-        interval_minutes: 15,
-        model: "separateEnergy",
-        price_basis: "excludingVat",
-        import_price_eur_kwh: import_price.normalized().to_plain_string(),
-        export_price_eur_kwh: export_price.normalized().to_plain_string(),
-        summary: a.summary,
-        valuation,
-    }))
+    let import_price_key = import_price.clone().normalized().to_plain_string();
+    let export_price_key = export_price.clone().normalized().to_plain_string();
+    let parts = periods::buckets(&period, Resolution::Month).map_err(period_error)?;
+    let key = format!(
+        "finance:{}:{}:{import_price_key}:{export_price_key}",
+        q.from, q.to
+    );
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            let mut connection = pool.acquire().await.map_err(|_| calculation_error())?;
+            let meter = meter(&mut *connection, id).await?;
+            let computation = scan_analytics(&mut connection, id, &period, &parts, false).await?;
+            let summary = computation.summary;
+            let import = &summary.series[0].analysis;
+            let export = &summary.series[1].analysis;
+            let complete = import.coverage.status == "complete"
+                && export.coverage.status == "complete"
+                && summary.energy_balance.complete;
+            let valuation = calculations::finance::value_energy(
+                import.available.energy_kwh.as_deref(),
+                export.available.energy_kwh.as_deref(),
+                complete,
+                &import_price,
+                &export_price,
+            )
+            .map_err(|_| calculation_error())?;
+            Ok(Json(FinanceResponse {
+                meter,
+                from: q.from,
+                to: q.to,
+                start_utc: iso(period.start),
+                end_utc: iso(period.end),
+                timezone: "Europe/Ljubljana",
+                interval_minutes: 15,
+                model: "separateEnergy",
+                price_basis: "excludingVat",
+                import_price_eur_kwh: import_price.normalized().to_plain_string(),
+                export_price_eur_kwh: export_price.normalized().to_plain_string(),
+                summary,
+                valuation,
+            }))
+        })
+        .await
 }
 
 #[derive(Serialize)]
@@ -1255,7 +1440,7 @@ pub(crate) async fn read_finance_report(
     let meter = meter(&mut *connection, id).await?;
     let mut data = Vec::with_capacity(slices.len());
     for p in &slices {
-        let Json(a) = monthly_analytics(connection, id, p.from.clone(), p.to.clone()).await?;
+        let a = monthly_analytics(connection, id, p.from.clone(), p.to.clone()).await?;
         let i = &a.summary.series[0].analysis;
         let e = &a.summary.series[1].analysis;
         let b = &a.summary.energy_balance;
@@ -1323,9 +1508,11 @@ pub struct QualityResponse {
 }
 pub async fn quality(
     State(pool): State<MySqlPool>,
+    Extension(cache): Extension<AnalyticsCache>,
+    Extension(revision): Extension<MeasurementRevision>,
     Path(raw): Path<String>,
     query: Result<Query<QualityQuery>, QueryRejection>,
-) -> Result<Json<QualityResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = parse_meter_id(&raw)?;
     let Query(q) = query.map_err(|_| {
         error(
@@ -1333,16 +1520,29 @@ pub async fn quality(
             "Navedite začetni in končni lokalni datum (from in to). Oba sta vključena v obdobje.",
         )
     })?;
+    let key = format!("quality:{}:{}", q.from, q.to);
+    cache
+        .response(id, revision.0.as_deref(), key, async move || {
+            read_quality(&pool, id, q).await
+        })
+        .await
+}
+
+pub(crate) async fn read_quality(
+    pool: &MySqlPool,
+    id: u32,
+    q: QualityQuery,
+) -> Result<Json<QualityResponse>, ApiError> {
     let period = periods::date_range(&q.from, &q.to).map_err(period_error)?;
     let parts = periods::buckets(&period, Resolution::Month).map_err(period_error)?;
-    let meter = meter(&pool, id).await?;
+    let meter = meter(pool, id).await?;
     let w = window(&period)?;
     let mut totals: [calculations::quality::QualityRollup; 3] =
         std::array::from_fn(|i| calculations::quality::QualityRollup::new(w, kind(i)));
     let mut index = 0;
     let mut state = BucketState::new(&parts[0].period)?;
     let mut rows=sqlx::query_as::<_,Row>("SELECT reading_type,cas_utc,vrednost,reading_qualities FROM meritve FORCE INDEX (idx_meritve_mesto_cas) WHERE merilno_mesto_id=? AND cas_utc>? AND cas_utc<=? AND reading_type IN (?,?,?) ORDER BY cas_utc,id")
-        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).bind(CODES[2]).fetch(&pool);
+        .bind(id).bind(period.start.naive_utc()).bind(period.end.naive_utc()).bind(CODES[0]).bind(CODES[1]).bind(CODES[2]).fetch(pool);
     while let Some(row) = rows.try_next().await.map_err(|_| {
         error(
             StatusCode::INTERNAL_SERVER_ERROR,
